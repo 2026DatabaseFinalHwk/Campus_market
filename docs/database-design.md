@@ -1,0 +1,230 @@
+# 校园二手交易集市：基础数据库设计
+
+本文对应 `database/001_schema.sql` 与 `database/002_seed_categories.sql`。数据库为 MySQL 8.4，名称为 `campus_market`；所有基础表使用 InnoDB、`utf8mb4` 字符集和 `utf8mb4_0900_ai_ci` 排序规则。
+
+## 业务范围与假设
+
+- 同一个账号可以同时是买家和卖家；`role` 区分普通用户与管理员，不区分买卖身份。
+- 一条商品记录表示一件物品，不设计数量库存、购物车、多商品订单或真实支付。
+- 商品价格为 0 时表示赠送；购买流程表示预订物品，随后线下交付。
+- 同一件商品最多有一个待交付或已完成订单，可以保留多个已取消订单。
+- 一个订单最多有一条买家评价。首版不实现买卖双方互评。
+- 商品发布后不转移卖家，订单创建后不改变其商品和买家；这些规则由后端验证。
+- 用户名与分类名称采用当前排序规则进行唯一性比较，不能依赖大小写差异注册两个账号。
+
+## 表关系
+
+核心交易关系：
+
+```mermaid
+erDiagram
+    direction TB
+    users ||--o{ products : "发布"
+    categories ||--o{ products : "分类"
+    products ||--o{ orders : "关联订单历史"
+    users ||--o{ orders : "购买"
+```
+
+商品与订单的附属数据：
+
+```mermaid
+erDiagram
+    direction TB
+    products ||--o{ product_images : "图片"
+    products ||--o{ favorites : "被收藏"
+    orders ||--o{ order_status_logs : "状态历史"
+    orders ||--o| reviews : "买家评价"
+```
+
+此外，`favorites.user_id` 关联收藏用户，`order_status_logs.actor_id` 关联执行操作的用户。评价者通过 `reviews.order_id → orders.buyer_id` 查询，卖家通过 `orders.product_id → products.seller_id` 查询。
+
+## 数据字典
+
+约定：`BIGINT UNSIGNED` 是非负大整数；自增主键由数据库分配。下表未标“可空”的字段都不允许 `NULL`。`CURRENT_TIMESTAMP` 表示插入时的服务器时间，`updated_at` 在该行发生实际更新时自动刷新。
+
+### users：用户
+
+| 字段 | 类型 | 约束 / 默认值 | 含义 |
+| --- | --- | --- | --- |
+| `user_id` | `BIGINT UNSIGNED` | 主键、自增 | 用户编号 |
+| `username` | `VARCHAR(50)` | 唯一 | 登录账号 |
+| `password_hash` | `VARCHAR(255)` | 非空 | 后端生成的密码哈希 |
+| `nickname` | `VARCHAR(50)` | 非空 | 展示昵称，允许重复 |
+| `role` | `ENUM('user','admin')` | 默认 `user` | 用户权限角色 |
+| `created_at` | `DATETIME` | 默认当前时间 | 账号创建时间 |
+
+唯一索引 `uk_users_username(username)` 防止重复账号。密码哈希与 MySQL root 密码无关；不向表中存放明文登录密码。
+
+### categories：分类
+
+| 字段 | 类型 | 约束 / 默认值 | 含义 |
+| --- | --- | --- | --- |
+| `category_id` | `BIGINT UNSIGNED` | 主键、自增 | 分类编号 |
+| `category_name` | `VARCHAR(50)` | 唯一 | 分类名称 |
+
+唯一索引为 `uk_categories_name(category_name)`。初始分类脚本按名称补充记录，不假定编号为 1 至 5。
+
+### products：商品
+
+| 字段 | 类型 | 约束 / 默认值 | 含义 |
+| --- | --- | --- | --- |
+| `product_id` | `BIGINT UNSIGNED` | 主键、自增 | 商品编号 |
+| `seller_id` | `BIGINT UNSIGNED` | 外键 → `users.user_id` | 发布者 |
+| `category_id` | `BIGINT UNSIGNED` | 外键 → `categories.category_id` | 所属分类 |
+| `title` | `VARCHAR(120)` | 去除首尾空格后长度大于 0 | 商品标题 |
+| `description` | `TEXT` | 非空 | 商品说明 |
+| `price` | `DECIMAL(10,2)` | 大于等于 0 | 当前标价，0 表示赠送 |
+| `status` | `ENUM('on_sale','reserved','sold','offline')` | 默认 `on_sale` | 在售、预订、成交、下架 |
+| `created_at` | `DATETIME` | 默认当前时间 | 发布时间 |
+| `updated_at` | `DATETIME` | 默认当前时间，自动更新 | 最近修改时间 |
+
+金额使用定点小数，避免将二进制浮点数用于金额计算。商品描述的非空约束不等于非空字符串；前端与后端仍需校验内容长度。
+
+### product_images：商品图片
+
+| 字段 | 类型 | 约束 / 默认值 | 含义 |
+| --- | --- | --- | --- |
+| `image_id` | `BIGINT UNSIGNED` | 主键、自增 | 图片记录编号 |
+| `product_id` | `BIGINT UNSIGNED` | 外键 → `products.product_id` | 所属商品 |
+| `image_url` | `VARCHAR(1024)` | 去除首尾空格后长度大于 0 | 图片地址或相对路径 |
+| `sort_order` | `SMALLINT UNSIGNED` | 默认 0 | 展示序号 |
+| `created_at` | `DATETIME` | 默认当前时间 | 添加时间 |
+
+图片文件本身存放在文件存储中，表内只保存引用。按 `sort_order, image_id` 排序；允许相同序号，`image_id` 用于稳定排序。
+
+### orders：订单
+
+| 字段 | 类型 | 约束 / 默认值 | 含义 |
+| --- | --- | --- | --- |
+| `order_id` | `BIGINT UNSIGNED` | 主键、自增 | 订单编号 |
+| `product_id` | `BIGINT UNSIGNED` | 外键 → `products.product_id` | 购买的商品 |
+| `buyer_id` | `BIGINT UNSIGNED` | 外键 → `users.user_id` | 买家 |
+| `deal_price` | `DECIMAL(10,2)` | 大于等于 0 | 下单时的成交价格快照 |
+| `product_title` | `VARCHAR(120)` | 去除首尾空格后长度大于 0 | 下单时的商品标题快照 |
+| `status` | `ENUM('pending','completed','cancelled')` | 默认 `pending` | 待交付、已完成、已取消 |
+| `created_at` | `DATETIME` | 默认当前时间 | 下单时间 |
+| `updated_at` | `DATETIME` | 默认当前时间，自动更新 | 最近修改时间 |
+| `completed_at` | `DATETIME` | 可空 | 完成时间 |
+| `cancelled_at` | `DATETIME` | 可空 | 取消时间 |
+| `active_product_id` | `BIGINT UNSIGNED` 生成列 | 数据库计算，可空、唯一 | 限制同一商品的有效订单 |
+
+`active_product_id` 不由前端或后端直接填写：
+
+```sql
+CASE WHEN status IN ('pending', 'completed')
+     THEN product_id
+     ELSE NULL
+END
+```
+
+`uk_orders_active_product(active_product_id)` 使同一商品最多有一条 `pending` 或 `completed` 订单。MySQL 唯一索引允许多个 `NULL`，所以已取消订单可以保留多条，取消后可以重新下单。已完成订单仍占据这个唯一值，因此已成交商品不能再次产生有效订单。
+
+`chk_orders_terminal_time` 检查状态和终结时间：
+
+| 状态 | `completed_at` | `cancelled_at` |
+| --- | --- | --- |
+| `pending` | 必须为空 | 必须为空 |
+| `completed` | 必须非空 | 必须为空 |
+| `cancelled` | 必须为空 | 必须非空 |
+
+更新状态和对应终结时间必须在同一条 `UPDATE` 中完成。此约束检查行内的一致性，不负责确认操作人权限或判断状态是否允许迁移；这些由后端事务处理。
+
+### order_status_logs：订单状态记录
+
+| 字段 | 类型 | 约束 / 默认值 | 含义 |
+| --- | --- | --- | --- |
+| `log_id` | `BIGINT UNSIGNED` | 主键、自增 | 日志编号 |
+| `order_id` | `BIGINT UNSIGNED` | 外键 → `orders.order_id` | 对应订单 |
+| `actor_id` | `BIGINT UNSIGNED` | 外键 → `users.user_id` | 执行操作的用户 |
+| `from_status` | `ENUM('pending','completed','cancelled')` | 可空 | 原状态，首次创建时为空 |
+| `to_status` | `ENUM('pending','completed','cancelled')` | 非空 | 新状态 |
+| `remark` | `VARCHAR(255)` | 可空 | 操作说明 |
+| `changed_at` | `DATETIME` | 默认当前时间 | 发生时间 |
+
+检查约束要求 `from_status` 为空或与 `to_status` 不同。该检查不代表任意两个不同状态之间都允许迁移，也不保证日志与订单当前状态一致；应用应在同一事务中更新订单并写日志。
+
+### favorites：收藏
+
+| 字段 | 类型 | 约束 / 默认值 | 含义 |
+| --- | --- | --- | --- |
+| `user_id` | `BIGINT UNSIGNED` | 联合主键；外键 → `users.user_id` | 收藏者 |
+| `product_id` | `BIGINT UNSIGNED` | 联合主键；外键 → `products.product_id` | 被收藏商品 |
+| `created_at` | `DATETIME` | 默认当前时间 | 收藏时间 |
+
+主键为 `(user_id, product_id)`，同一个用户不能重复收藏同一件商品。
+
+### reviews：评价
+
+| 字段 | 类型 | 约束 / 默认值 | 含义 |
+| --- | --- | --- | --- |
+| `review_id` | `BIGINT UNSIGNED` | 主键、自增 | 评价编号 |
+| `order_id` | `BIGINT UNSIGNED` | 唯一；外键 → `orders.order_id` | 被评价的交易 |
+| `rating` | `TINYINT UNSIGNED` | 1 至 5 | 评分 |
+| `content` | `TEXT` | 可空 | 评价正文 |
+| `created_at` | `DATETIME` | 默认当前时间 | 评价时间 |
+
+`uk_reviews_order(order_id)` 保证一个订单最多一条评价。外键只能保证订单存在，不能保证已完成；后端还必须检查当前用户就是订单买家，且订单已完成。
+
+## 索引与删除规则
+
+除各表主键和前文列出的唯一索引外，还设置以下普通索引：
+
+| 索引 | 列 | 服务的查询 |
+| --- | --- | --- |
+| `idx_products_status_category_created` | `status, category_id, created_at` | 按状态、分类筛选商品并按发布时间排序 |
+| `idx_products_seller_created` | `seller_id, created_at` | 某用户发布的商品 |
+| `idx_products_category` | `category_id` | 分类关联与按分类查找 |
+| `idx_product_images_product_sort` | `product_id, sort_order, image_id` | 商品图片的稳定展示顺序 |
+| `idx_orders_product_created` | `product_id, created_at` | 商品的历史订单 |
+| `idx_orders_buyer_status_created` | `buyer_id, status, created_at` | 买家的订单列表与状态筛选 |
+| `idx_order_status_logs_order_changed` | `order_id, changed_at, log_id` | 订单状态历史 |
+| `idx_order_status_logs_actor` | `actor_id` | 操作人关联与查询 |
+| `idx_favorites_product` | `product_id` | 某商品的收藏记录 |
+
+联合索引依赖最左列匹配，不保证任意筛选组合都同样高效。真实接口完成后，应结合查询和 `EXPLAIN` 再调整索引。
+
+所有外键的更新规则均为 `RESTRICT`，不随父表主键修改而级联更新。
+
+- 删除商品会级联删除其图片和收藏；删除用户会级联删除其收藏。
+- 商品的卖家与分类、订单的商品与买家、日志的订单与操作人、评价的订单均使用 `ON DELETE RESTRICT`，避免删除被引用的交易相关记录。
+- 例如，已有订单的商品不能直接删除，优先使用 `offline` 等业务状态处理展示；有交易关联的账号也不能随意物理删除。
+
+## 规范化说明
+
+按当前业务假设，将用户、分类、商品、订单及各类附属数据分开保存：商品只保存分类编号，不重复存分类名称；订单不重复存卖家编号；评价不重复存买家编号。收藏关系使用联合主键，其创建时间依赖完整的“用户与商品”组合。
+
+订单中的 `deal_price` 和 `product_title` 表示**下单时**的事实，和商品表中可能变化的**当前**价格与标题具有不同语义，并非把同一当前值重复保存。`active_product_id` 是用于物理唯一索引的生成列，不是由应用独立维护的新业务事实。最终课程报告应在确定完整需求后列出候选键与函数依赖，按逻辑关系模式说明 3NF。
+
+## 后端必须实现的事务与权限
+
+本阶段的表约束不能替代完整业务逻辑。前端提交的用户编号、价格和状态都不能直接当作可信事实；后端应从登录身份和数据库当前记录获取它们。
+
+### 下单
+
+在同一事务中锁定商品行（例如 `SELECT ... FOR UPDATE`），确认商品在售且买家不是卖家；读取当前价格和标题作为快照；创建 `pending` 订单；把商品改为 `reserved`；写入 `NULL → pending` 状态日志；全部成功后提交，失败则回滚。
+
+唯一索引是防止重复有效订单的额外保障。即使同时收到两次下单请求，也必须正确处理锁等待或唯一键冲突，向调用者返回商品已被预订的结果。
+
+### 取消
+
+事务内按约定的固定顺序锁定商品与订单，确认请求者具有取消权限且订单仍为 `pending`；在同一条更新中设置 `status='cancelled'` 和 `cancelled_at`；把商品恢复为 `on_sale`；写入状态日志；一起提交。取消后允许新订单购买同一商品。
+
+### 完成
+
+首版建议由订单买家确认收货。事务内校验身份并锁定相关记录，要求订单为 `pending`；同时设置 `status='completed'` 与 `completed_at`，把商品改为 `sold`，写日志后提交。`completed`、`cancelled` 为终结状态，不允许直接恢复为 `pending`。
+
+### 评价
+
+后端确认当前登录用户为订单买家，订单已完成且尚未评价；评分必须为 1 至 5，再插入评价。数据库唯一键可处理重复提交。评价正文是否允许为空、最大长度以及修改规则由接口约定进一步明确。
+
+## 本阶段与后续交付
+
+本阶段提供基础表、主外键、唯一索引、检查约束和五条公共分类数据。完整的跨表交易一致性、视图、存储过程、触发器和前后端功能尚待实现。
+
+后续课程报告需补充需求分析、完整 E-R 与关系模式、函数依赖与 3NF 分析、典型查询与索引评估、事务设计、测试结果以及小组分工。对已有结构的修改使用新的增量 SQL 文件，并记录每位组员需要执行的顺序。
+
+## 技术参考
+
+- [MySQL 8.4：CHECK 约束](https://dev.mysql.com/doc/refman/8.4/en/create-table-check-constraints.html)
+- [MySQL 8.4：生成列](https://dev.mysql.com/doc/refman/8.4/en/create-table-generated-columns.html)
+- [MySQL 8.4：外键约束](https://dev.mysql.com/doc/refman/8.4/en/create-table-foreign-keys.html)
