@@ -12,10 +12,57 @@
 | `002_seed_categories.sql` | 补充五个公共分类，不创建真实用户、商品或订单 |
 | `003_wallet_schema.sql` | 增加钱包、付款记录、资金流水 3 张表 |
 | `004_wallet_routines.sql` | 安装模拟余额充值、付款冻结、确认收款与取消退款的数据库业务逻辑 |
+| `005_marketplace_schema.sql` | 为旧表增加钱包开户时间、商品标签、订单标签快照 |
+| `006_marketplace_logic.sql` | 安装标签快照触发器、成交评价过程、卖家星级与资金流水视图 |
+| `check_marketplace.sql` | 只读检查项目的表、字段和数据库对象，判断从哪一步升级 |
+
+## 已有数据库如何升级
+
+完整设计见[小组 E-R 图和数据字典](../docs/marketplace-v2.md)。确认这些文件都在 `database` 目录下，暂停应用写入。MySQL 的结构变更会隐式提交，不能指望一次 `ROLLBACK` 撤销整个升级。
+
+**第一步，在项目根目录的 PowerShell 中备份。** 备份放在仓库的上一级，保存在本机，不要提交到 GitHub。命令如果报错或备份文件为空，先停下检查。
+
+```powershell
+$backup = "..\campus_market_$(Get-Date -Format yyyyMMdd_HHmmss).sql"
+mysqldump --no-defaults -h 127.0.0.1 -P 3306 -u root -p --single-transaction --routines --triggers --no-tablespaces --result-file="$backup" campus_market
+if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $backup) -or (Get-Item -LiteralPath $backup).Length -eq 0) { throw "Backup failed" }
+Get-Item -LiteralPath $backup
+```
+
+**第二步，在同一窗口登录。** 输入本机 MySQL 密码，输入时屏幕不显示字符。
+
+```powershell
+mysql --no-defaults --default-character-set=utf8mb4 -h 127.0.0.1 -P 3306 -u root -p
+```
+
+**第三步，在 `mysql>` 下单独运行这一行，查看 `stage`。**
+
+```sql
+SOURCE database/check_marketplace.sql;
+```
+
+| stage | 接下来怎么做 |
+| --- | --- |
+| `NEED_003` | 已有原始 8 张表。核对原始结构及分类，再单独运行 `SOURCE database/003_wallet_schema.sql;`，然后重新检查 |
+| `NEED_004` | 已有钱包表。单独运行 `SOURCE database/004_wallet_routines.sql;`，然后重新检查 |
+| `BASELINE` | 已有完整钱包版。逐行运行下方三条命令 |
+| `NEED_006` | 确认 `005` 已成功后，运行下方最后两条命令 |
+| `READY` | 项目对象已齐全，无需继续升级 |
+| `CHECK_REQUIRED` 或任何 `ERROR` | 停止，保留备份和完整报错，核对已有列、约束与应用过的脚本。不要删库或强行执行下一份脚本 |
+
+```sql
+SOURCE database/005_marketplace_schema.sql;
+SOURCE database/006_marketplace_logic.sql;
+SOURCE database/check_marketplace.sql;
+```
+
+`READY` 时应看到项目的 11 张表、2 个视图、5 个过程、8 个触发器、3 个新增列和 2 个标签约束。此检查只核对结构标记与对象清单，不验证全部定义、分类或实际余额。更完整的功能检查见下方独立测试。旧钱包开户时间和旧订单标签保留空值，避免用迁移当天的信息覆盖历史。
+
+## 新建数据库
 
 基础表与字段说明见 [数据库设计文档](../docs/database-design.md)；钱包流程、过程接口与调用示例见 [模拟钱包与支付说明](../docs/wallet-payment.md)。本项目使用站内模拟余额，不连接真实支付，也不提供真实资金提现。SQL 过程是数据库业务入口，前后端页面和接口仍需组员实现。
 
-## 导入前检查
+### 导入前检查
 
 先启动自己的 MySQL 服务，再在 PowerShell 中进入克隆下来的 `Campus_market` 项目根目录。这个目录应能看到 `README.md`、`database/`、`backend/` 等内容。
 
@@ -51,7 +98,7 @@ SHOW CREATE TABLE categories\G
 
 **`CREATE TABLE IF NOT EXISTS` 只会跳过已有的表，不会检查或修正旧表结构。** 初始化脚本不等于结构迁移工具。
 
-## 执行初始化
+### 执行初始化
 
 确认没有冲突后，在 **`mysql>`** 中按顺序执行：
 
@@ -60,11 +107,14 @@ SOURCE database/001_schema.sql;
 SOURCE database/002_seed_categories.sql;
 SOURCE database/003_wallet_schema.sql;
 SOURCE database/004_wallet_routines.sql;
+SOURCE database/005_marketplace_schema.sql;
+SOURCE database/006_marketplace_logic.sql;
+SOURCE database/check_marketplace.sql;
 ```
 
 上述相对路径以启动 MySQL 客户端时所在的项目根目录为基准。如果提示找不到文件，退出客户端，进入正确目录后重新登录。
 
-已经完成 `001`、`002` 的组员，在核对现有表结构后执行 `003`、`004` 即可，不需要删除原数据库。这里“导入 SQL”是在本机 MySQL 执行文件里的语句；GitHub 上的文件或其他组员的数据库都不会因此改变。
+已有数据库按前面的升级步骤执行，不要重建。导入 SQL 只会改变你当前连接的 MySQL。
 
 迁移会给现有用户补充初始余额为 0 的钱包；新用户通过触发器自动获得钱包。此前已有的订单不会被补写成“已经支付”：缺少付款记录的旧订单不能直接调用新的收款或退款过程，需由数据库负责人核实后另行处理。
 
@@ -74,13 +124,13 @@ SOURCE database/004_wallet_routines.sql;
 
 ```sql
 USE campus_market;
-SHOW TABLES;
+SHOW FULL TABLES;
 SELECT category_id, category_name FROM categories ORDER BY category_id;
 SHOW CREATE TABLE orders\G
 SHOW CREATE TABLE wallets\G
 ```
 
-完整导入后应得到以下 11 张表：
+`SHOW FULL TABLES` 会同时列出 `v_seller_ratings` 和 `v_wallet_ledger` 两个视图（`VIEW`）。另外 11 行是实际存储数据的表（`BASE TABLE`）。
 
 - `users`
 - `categories`
@@ -120,7 +170,17 @@ python tests/verify_wallet.py --mysql mysql --protocol TCP --host 127.0.0.1 --po
 
 钱包验证与基础表验证分开运行。2026-12-06 已在隔离 MySQL 8.4.13 实例通过全部 135 项钱包检查，成功输出为 `All 135 wallet checks passed.`。覆盖充值、购买冻结、收款、取消、重复操作、故障回滚、并发场景与资金对账，详见验证记录。
 
+最后验证升级流程、订单标签快照、评分和流水关联。该脚本在临时库中模拟升级、重复升级与旧订单处理。
+
+```powershell
+python tests/verify_marketplace.py --mysql mysql --protocol TCP --host 127.0.0.1 --port 3306 --user root --password-prompt
+```
+
+成功时输出 `All 47 marketplace checks passed.`。上述三组验证均不修改业务库。
+
 ## 后端调用约定
+
+买家评价调用 `sp_review_order(登录用户编号, 订单编号, 1到5的整数评分, 可空正文)`，成功返回 `review_id`。只有已完成订单的买家可以提交，每单一次。查询示例见[新版设计](../docs/marketplace-v2.md)。
 
 管理员充值、购买、确认收货、取消订单分别调用 `sp_admin_top_up`、`sp_purchase_product`、`sp_complete_order`、`sp_cancel_order`，参数与示例见 [模拟钱包与支付说明](../docs/wallet-payment.md)。
 
@@ -132,7 +192,7 @@ python tests/verify_wallet.py --mysql mysql --protocol TCP --host 127.0.0.1 --po
 
 ## 后续修改与共享
 
-初始化后的结构变更应保存为新的编号 SQL，例如 `005_add_user_status.sql`（编号需先与数据库负责人确认），写明执行条件与影响，并在测试库验证后共享。不要悄悄修改已经被大家执行过的初始化脚本，让各人的数据库出现差异。业务过程版本有变化时，也应提交新的迁移脚本，并明确旧版本如何升级。
+后续变更从 `007` 起另存编号 SQL。先确认下一个可用编号，写明执行条件、影响和验证方法。不改写组员已执行过的初始化脚本。
 
 组员更新 Git 仓库只会获得新的文件，不会自动执行 SQL。数据库负责人需在 Pull Request 中说明新增脚本及执行顺序，各成员更新仓库后自行执行。
 

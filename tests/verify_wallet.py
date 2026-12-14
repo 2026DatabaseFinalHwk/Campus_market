@@ -637,8 +637,8 @@ class WalletVerifier:
         """, "0")
 
 
-def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__)
+def parse_args(description: str | None = __doc__) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--mysql", default="mysql", help="Path to MySQL 8.4 client")
     auth = parser.add_mutually_exclusive_group()
     auth.add_argument("--defaults-file", type=Path, help="Existing private client option file")
@@ -651,13 +651,20 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def main() -> int:
-    args = parse_args()
+WALLET_SCRIPTS = ("001_schema.sql", "002_seed_categories.sql",
+                  "003_wallet_schema.sql", "004_wallet_routines.sql")
+
+
+def run_suite(verifier_class: type[WalletVerifier], filenames: tuple[str, ...],
+              *, suite: str, description: str | None) -> int:
+    """Run a fixed SQL suite in a database exclusively created by this process."""
+    args = parse_args(description)
     password_file: Path | None = None
     verifier: WalletVerifier | None = None
     created_database = False
     exit_code = 0
-    database = "campus_market_verify_wallet_" + uuid.uuid4().hex
+    prefix = {"wallet": "campus_market_verify_wallet_", "marketplace": "campus_market_verify_v2_"}[suite]
+    database = prefix + uuid.uuid4().hex
     try:
         defaults_file = args.defaults_file
         if defaults_file is not None:
@@ -684,20 +691,19 @@ def main() -> int:
 
         project = Path(__file__).resolve().parent.parent
         scripts = {}
-        for filename in ("001_schema.sql", "002_seed_categories.sql",
-                         "003_wallet_schema.sql", "004_wallet_routines.sql"):
+        for filename in filenames:
             source = (project / "database" / filename).read_text(encoding="utf-8-sig")
             if not re.search(r"\bcampus_market\b", source):
                 raise VerificationError(f"Expected database identifier absent from {filename}")
             scripts[filename] = re.sub(r"\bcampus_market\b", database, source)
 
-        verifier = WalletVerifier(command, database)
+        verifier = verifier_class(command, database)
         verifier.sql(f"CREATE DATABASE `{database}` CHARACTER SET utf8mb4 "
                      "COLLATE utf8mb4_0900_ai_ci;", use_database=False)
         created_database = True
         print(f"Temporary verification database: {database}", flush=True)
         verifier.verify(scripts)
-        print(f"All {verifier.passed} wallet checks passed.")
+        print(f"All {verifier.passed} {suite} checks passed.")
         print("HTTP login/session authentication and frontend integration are not tested here.")
     except (VerificationError, OSError, ValueError, subprocess.TimeoutExpired) as error:
         print(f"[FAIL] {error}", file=sys.stderr)
@@ -705,7 +711,7 @@ def main() -> int:
     finally:
         if created_database and verifier is not None:
             # Delete only the database exclusively created by this invocation.
-            assert re.fullmatch(r"campus_market_verify_wallet_[0-9a-f]{32}", database)
+            assert re.fullmatch(re.escape(prefix) + r"[0-9a-f]{32}", database)
             try:
                 verifier.sql(f"DROP DATABASE `{database}`;", use_database=False)
                 print("Temporary verification database removed.")
@@ -715,6 +721,10 @@ def main() -> int:
         if password_file is not None:
             password_file.unlink(missing_ok=True)
     return exit_code
+
+
+def main() -> int:
+    return run_suite(WalletVerifier, WALLET_SCRIPTS, suite="wallet", description=__doc__)
 
 
 if __name__ == "__main__":
