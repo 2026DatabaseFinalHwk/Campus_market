@@ -52,6 +52,13 @@ erDiagram
 | `nickname` | `VARCHAR(50)` | 非空 | 展示昵称，允许重复 |
 | `role` | `ENUM('user','admin')` | 默认 `user` | 用户权限角色 |
 | `created_at` | `DATETIME` | 默认当前时间 | 账号创建时间 |
+| `student_id` | `VARCHAR(30)` | 可空、唯一 | 学校核验的学号，保留前导零 |
+| `school_email` | `VARCHAR(100)` | 可空、唯一 | 已验证的校园邮箱 |
+| `is_verified` | `BOOLEAN` | 非空、默认 `0` | 是否通过平台认证，与管理员角色分开 |
+| `verification_method` | `ENUM('email','sso')` | 可空 | 校园邮箱验证或学校统一认证 |
+| `verified_at` | `DATETIME` | 可空 | 最近一次认证成功时间 |
+
+最后五列由 [007](../database/007_student_verification.sql) 添加。未认证时只有 `is_verified=0`，其余四列为空。认证成功时后端一次写入 `is_verified=1`、方式、时间和核实的身份信息。`email` 要求邮箱并保留空学号，`sso` 要求校方核验的学号。变更绑定前应重新核验，撤销时一次清空四列并将状态置零。唯一索引允许多名未认证用户保留空值。
 
 唯一索引 `uk_users_username(username)` 防止重复账号。密码哈希与 MySQL root 密码无关；不向表中存放明文登录密码。
 

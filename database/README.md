@@ -14,6 +14,7 @@
 | `004_wallet_routines.sql` | 安装模拟余额充值、付款冻结、确认收款与取消退款的数据库业务逻辑 |
 | `005_marketplace_schema.sql` | 为旧表增加钱包开户时间、商品标签、订单标签快照 |
 | `006_marketplace_logic.sql` | 安装标签快照触发器、成交评价过程、卖家星级与资金流水视图 |
+| `007_student_verification.sql` | 给 `users` 增加学号、校园邮箱、认证状态、认证方式和认证时间 |
 | `check_marketplace.sql` | 只读检查项目的表、字段和数据库对象，判断从哪一步升级 |
 
 ## 已有数据库如何升级
@@ -45,18 +46,22 @@ SOURCE database/check_marketplace.sql;
 | --- | --- |
 | `NEED_003` | 已有原始 8 张表。核对原始结构及分类，再单独运行 `SOURCE database/003_wallet_schema.sql;`，然后重新检查 |
 | `NEED_004` | 已有钱包表。单独运行 `SOURCE database/004_wallet_routines.sql;`，然后重新检查 |
-| `BASELINE` | 已有完整钱包版。逐行运行下方三条命令 |
-| `NEED_006` | 确认 `005` 已成功后，运行下方最后两条命令 |
-| `READY` | 项目对象已齐全，无需继续升级 |
+| `BASELINE` | 已有完整钱包版。从下面的 `005` 开始，逐行执行 |
+| `NEED_006` | 确认 `005` 已成功后，从 `006` 开始，逐行执行 |
+| `NEED_007` | 已有 `001` 至 `006`，只执行以下最后两行，增加学生认证字段并检查 |
+| `READY` | 已有学生认证字段，无需继续升级 |
 | `CHECK_REQUIRED` 或任何 `ERROR` | 停止，保留备份和完整报错，核对已有列、约束与应用过的脚本。不要删库或强行执行下一份脚本 |
 
 ```sql
 SOURCE database/005_marketplace_schema.sql;
 SOURCE database/006_marketplace_logic.sql;
+SOURCE database/007_student_verification.sql;
 SOURCE database/check_marketplace.sql;
 ```
 
-`READY` 时应看到项目的 11 张表、2 个视图、5 个过程、8 个触发器、3 个新增列和 2 个标签约束。此检查只核对结构标记与对象清单，不验证全部定义、分类或实际余额。更完整的功能检查见下方独立测试。旧钱包开户时间和旧订单标签保留空值，避免用迁移当天的信息覆盖历史。
+`READY` 时应看到 11 张表、2 个视图、5 个过程、8 个触发器、3 个 `005` 字段和 2 个标签约束。最后的 `columns_007, unique_007, checks_007` 应分别为 `5, 2, 3`。检查只核对结构标记与对象清单，不验证全部定义、分类或实际余额。旧钱包开户时间和旧订单标签保留空值。
+
+`007` 不新增表，不更改原角色、密码、订单或余额。原用户默认未认证。已经成功升级的库重复执行时不重写已绑定的信息。遇到同名冲突或部分字段缺失时请停止，检查 `SHOW CREATE TABLE users\G`，不要手动删除同名列。
 
 ## 新建数据库
 
@@ -109,6 +114,7 @@ SOURCE database/003_wallet_schema.sql;
 SOURCE database/004_wallet_routines.sql;
 SOURCE database/005_marketplace_schema.sql;
 SOURCE database/006_marketplace_logic.sql;
+SOURCE database/007_student_verification.sql;
 SOURCE database/check_marketplace.sql;
 ```
 
@@ -126,6 +132,7 @@ SOURCE database/check_marketplace.sql;
 USE campus_market;
 SHOW FULL TABLES;
 SELECT category_id, category_name FROM categories ORDER BY category_id;
+SHOW CREATE TABLE users\G
 SHOW CREATE TABLE orders\G
 SHOW CREATE TABLE wallets\G
 ```
@@ -170,15 +177,17 @@ python tests/verify_wallet.py --mysql mysql --protocol TCP --host 127.0.0.1 --po
 
 钱包验证与基础表验证分开运行。2026-12-06 已在隔离 MySQL 8.4.13 实例通过全部 135 项钱包检查，成功输出为 `All 135 wallet checks passed.`。覆盖充值、购买冻结、收款、取消、重复操作、故障回滚、并发场景与资金对账，详见验证记录。
 
-最后验证升级流程、订单标签快照、评分和流水关联。该脚本在临时库中模拟升级、重复升级与旧订单处理。
+最后验证升级流程、订单标签快照、评分和流水关联。该脚本也会验证学生认证字段的默认值、两种绑定方式、唯一性、状态一致性与重复升级。
 
 ```powershell
 python tests/verify_marketplace.py --mysql mysql --protocol TCP --host 127.0.0.1 --port 3306 --user root --password-prompt
 ```
 
-成功时输出 `All 47 marketplace checks passed.`。上述三组验证均不修改业务库。
+成功时输出 `All 69 marketplace checks passed.`。上述三组验证均不修改业务库。
 
 ## 后端调用约定
+
+`users.is_verified` 记录是否满足平台认证条件。邮箱模式只核验邮箱归属，`sso` 预留给校方在读身份核验。数据库约束只校验字段组合和唯一性。后端须按[学生认证要求](../README.md#学生认证)校验用户资格后再执行受限操作，原交易过程不自动执行这项检查。原订单的结算与退款继续使用已有权限。
 
 买家评价调用 `sp_review_order(登录用户编号, 订单编号, 1到5的整数评分, 可空正文)`，成功返回 `review_id`。只有已完成订单的买家可以提交，每单一次。查询示例见[新版设计](../docs/marketplace-v2.md)。
 
@@ -192,7 +201,7 @@ python tests/verify_marketplace.py --mysql mysql --protocol TCP --host 127.0.0.1
 
 ## 后续修改与共享
 
-后续变更从 `007` 起另存编号 SQL。先确认下一个可用编号，写明执行条件、影响和验证方法。不改写组员已执行过的初始化脚本。
+后续变更从 `008` 起另存编号 SQL。先确认下一个可用编号，写明执行条件、影响和验证方法。不改写组员已执行过的初始化脚本。
 
 组员更新 Git 仓库只会获得新的文件，不会自动执行 SQL。数据库负责人需在 Pull Request 中说明新增脚本及执行顺序，各成员更新仓库后自行执行。
 
