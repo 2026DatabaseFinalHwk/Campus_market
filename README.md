@@ -6,22 +6,68 @@ A campus second-hand marketplace for our database course project.
 
 **当前进度**　MySQL 脚本、数据库设计和数据库测试已入库。`frontend/`、`backend/` 目前是占位目录。下文的 HTTP 接口是共同开发约定，尚未实现。现在可以独立建库、查询和验证数据库。
 
-[六人分工](#六人分工) · [首次建库](#首次建库) · [已有数据库](#已有数据库) · [常见问题](#常见问题) · [接口约定](#接口约定) · [协作流程](#协作流程) · [联调验收](#联调验收)
+[六人分工](#六人分工) · [并行开发](#并行开发) · [首次建库](#首次建库) · [已有数据库](#已有数据库) · [常见问题](#常见问题) · [接口约定](#接口约定) · [协作流程](#协作流程) · [联调验收](#联调验收)
 
 ## 六人分工
 
-| 角色 | 负责交付 | 首次对接 |
-| --- | --- | --- |
-| 组长 · 架构与数据库设计 | 系统架构、E-R 图、关系模式与 3NF、数据字典、索引、SQL 迁移、接口评审和版本整合 | 与两位后端确认表结构、事务边界、统计口径，协调 PR 合并 |
-| 前端 · 1 人 | 登录、商品市场与发布、订单、钱包、评价、管理员充值与统计页面 | 先用示例数据做列表与详情，再分别对接两位后端 |
-| 后端 A · 用户与商品 | Flask 入口、依赖和配置样例、数据库连接、注册登录、分类、商品、图片、收藏 | 先交付启动说明、登录身份读取方式和商品列表接口，供前端与后端 B 使用 |
-| 后端 B · 交易与统计 | 订单、钱包、充值、确认、取消、评价、个人流水、管理统计及接口测试 | 复用 A 的登录会话，调用已有存储过程，与前端核对状态和金额 |
-| PPT · 1 人 | 汇报结构、架构图和交易流程图、演示脚本、页面截图、视频和答辩排练 | 先按联调案例制作分镜，功能完成后换成实际运行结果 |
-| 实验报告 · 1 人 | 需求分析、用例或数据流图、系统与数据库设计、实现、测试结果、思考题、总结与排版 | 先搭报告目录，汇总每位成员的设计依据、关键代码和复现记录 |
+**A 组负责把商品发布出来，B 组负责把交易完成。** 每组一名前端、一名后端，组内直接核对接口和测试结果。PPT 与主讲由同一人负责，组长机动支援。每人先认领下表的一行，在 [Issues](https://github.com/2026DatabaseFinalHwk/Campus_market/issues) 的 Assignees 中选择自己的 GitHub 账号。
 
-每位开发者随 PR 提交自己的测试证据。PPT 和报告负责人可以直接查看[数据库设计与数据字典](docs/marketplace-v2.md)、[钱包业务说明](docs/wallet-payment.md)和[验证记录](docs/database-validation.md)。只整理材料时可跳过本地建库，独立复现演示时再按下文安装。
+| 角色 | 今天就能开始的任务 | 最终交付与验收 |
+| --- | --- | --- |
+| 前端 A · 账号与商品 | 用[商品示例](#两个联调示例)做首页、搜索、详情和无结果提示，先交公共导航与样式 | 注册登录、分类筛选、发布与编辑、图片、上下架、我的发布、收藏、卖家星级。买家能从详情进入 B 的结算页 |
+| 后端 A · 账号与商品 | 搭建 Flask 入口，先交启动说明、会话读取、分类和商品列表查询 | 负责[账号与商品接口](#账号与商品接口)，验证登录、筛选、收藏、图片顺序和只有本人能编辑商品 |
+| 前端 B · 交易与管理 | 可直接打开结算页，用模拟数据做余额展示、下单成功和余额不足三种状态 | 买卖订单、确认与取消、评价、钱包与流水、管理员充值、ECharts 统计。操作后刷新订单和余额 |
+| 后端 B · 交易与管理 | 在本地测试库用虚构账号验证充值、冻结和解冻，先交钱包查询与下单接口 | 负责[交易与管理接口](#交易与管理接口)，验证结算、退款、评价、权限、重复提交、并发购买与统计金额 |
+| PPT + Pre · 制作与主讲 | 用现有 [E-R 图](docs/marketplace-v2.md) 和[交易规则](#交易规则)做提纲，写一份可按步骤演示的讲稿 | 维护唯一一份演示文稿，收集实测截图，准备演示视频与答辩问题，负责计时彩排和现场主讲 |
+| 组长 · 机动支援 | 检查环境与演示数据，协调接口分歧，优先解决会卡住多人的问题 | 按需要接手独立小任务，协助数据库变更、跨组联调、核账和发布。日常 PR 由有写入权限的对接人互审合并 |
+
+前端做模拟页面、主讲准备材料时可直接跳到[下载项目](#2-第一次下载项目)，暂时不用装 MySQL。预览静态页面可以用 Python 3。两位后端各自按[首次建库](#首次建库)准备本地环境。
 
 **统一技术栈**　浏览器端使用 HTML、CSS、JavaScript，样式可选 Bootstrap，图表用 ECharts。服务端使用 Python、Flask 和 PyMySQL，数据库用 MySQL 8.4。接口用 Apifox 或 Postman 测试，代码和文档通过 Git 与 GitHub 协作。浏览器请求 Flask 接口，由 Flask 访问 MySQL。
+
+## 并行开发
+
+### 文件由谁维护
+
+下表是准备新建的路径。每人只改自己负责的文件。公共文件需要改动时，由维护人提交一个小 PR，其他人继续做各自的页面和接口。
+
+| 维护人 | 独立文件或目录 | 公共部分 |
+| --- | --- | --- |
+| 前端 A | `frontend/index.html`、`frontend/market/`、`frontend/mock/market/` | `frontend/shared/` 下的 `base.css`、`nav.js` 和 `api.js` |
+| 前端 B | `frontend/trade/`、`frontend/mock/trade/`，包含结算、订单、钱包和管理页面 | 在 `trade/` 内维护自己的样式、图表、请求函数和测试样例 |
+| 后端 A | `backend/market/`、`tests/market/` | `backend/app.py`、`backend/db.py`、`backend/auth.py`、依赖清单、配置样例、静态页面托管和蓝图注册 |
+| 后端 B | `backend/trade/`、`tests/trade/` | 在 `backend/trade/__init__.py` 导出 Flask 蓝图 `trade_bp`，由后端 A 在蓝图合入后挂到 `/api`，路由内部写 `/orders` 等相对路径 |
+| PPT + Pre | `docs/presentation/` 中的提纲、讲稿和演示文稿 | 从各组 PR 获取截图和操作步骤，统一更新演示材料 |
+| 组长 | 按 Issue 认领的文件、跨模块测试和必要的 SQL 迁移 | 协调 README 的公共约定和数据库设计。接手已有文件前先与原负责人约好范围 |
+
+### 先约好三个交接点
+
+1. **商品详情到结算**　前端 A 的购买按钮只跳转到 `/trade/checkout.html?product_id=101`。前端 B 用编号查询最新详情，展示价格，买家确认后才发 `POST /api/orders`。下单按钮和重试逻辑只写在 B 的页面。`101` 是示例，联调时换成实际商品编号。
+2. **页面到接口**　前端 A 提供 `shared/api.js`，导出 `request(path, options)`。调用方传完整路径如 `/api/wallet`，成功得到解析后的 JSON，失败收到含 `status, code, message` 的错误。各组在自己的目录封装商品或交易请求，逐个接口切换模拟数据和真实请求。公共文件未合并前直接读本组样例即可。
+3. **登录到交易**　后端 A 提供 `get_db()` 和 `current_user()`。前者返回当前请求的 PyMySQL 连接，后者返回含 `user_id, role` 的用户字典或未登录时的 `None`。两个函数分别放在 `backend/db.py` 和 `backend/auth.py`。后端 B 可以在独立的 Flask 测试应用中注册 `trade_bp`，用测试替身提供身份和连接。正式接口统一从会话取身份，禁止接收前端传入的操作人编号。
+
+### 按功能分批联调
+
+| 阶段 | A 组同时做 | B 组同时做 | 主讲与组长 |
+| --- | --- | --- | --- |
+| 第一批 · 各自跑通 | 前端用样例显示教材，后端用接口工具查到本地商品 | 前端直接打开结算页，后端用测试会话验证钱包和下单 | 主讲整理流程图，组长协助排查环境问题 |
+| 第二批 · 组内联调 | 接入登录、发布、搜索、详情与收藏。刷新后仍能搜到新商品 | 接入充值、下单、确认、取消、评价和统计。重试不重复冻结 | 主讲收集两组截图，组长复现异常和核对流水 |
+| 第三批 · 跨组验收 | 从真实商品详情进入结算，交易后复查商品状态与卖家星级 | 使用 A 的真实会话及商品，依次演示成功和取消两种结果 | 按[联调验收](#联调验收)核账、录制和排练 |
+
+新库只有分类。两位后端可各自在测试库准备虚构管理员、买家、卖家、30 元教材和 20 元商品，使用本地生成的编号。前两批可以独立推进，哪个接口先完成就先接哪个。A 组还没交付登录和详情时，前端 B 先用下表的响应，后端 B 用测试会话验证接口。
+
+| 前端 B 暂时需要的 A 组接口 | 可直接保存为 JSON 的模拟响应 |
+| --- | --- |
+| `GET /api/me` | `{"user_id":1,"username":"buyer","nickname":"小林","role":"user"}` |
+| `GET /api/products/101` | `{"product_id":101,"title":"数据库教材","price":"30.00","status":"on_sale","seller_id":2,"description":"九成新","listing_tag":"附笔记","image_urls":[],"star_rating":null,"review_count":0}` |
+
+**预览页面**　前端创建各自的页面和样例后，在项目根目录运行下面的命令。A 打开 `http://127.0.0.1:8000/`，B 可直接打开 `http://127.0.0.1:8000/trade/checkout.html?product_id=101`。按 `Ctrl+C` 停止预览。
+
+```powershell
+python -m http.server 8000 --bind 127.0.0.1 --directory frontend
+```
+
+静态服务只预览页面和样例。接入真实接口后从 Flask 提供的同一地址打开页面，确保登录会话可用。最终验收时，两组共用一套 Flask 和 MySQL 演示环境，确保看到同一笔交易。
 
 ## 首次建库
 
@@ -130,7 +176,7 @@ git pull --ff-only origin main
 | `BASELINE` | 已装钱包版，依次执行 `005`、`006`，一次一行 |
 | `NEED_006` | 确认 `005` 已成功，再单独执行 `SOURCE database/006_marketplace_logic.sql;` |
 | `READY` | 无需继续升级，单独核对 5 个分类 |
-| `CHECK_REQUIRED` 或任何报错 | 暂停执行，记录脚本名和完整错误，联系数据库负责人。不要删库重建 |
+| `CHECK_REQUIRED` 或任何报错 | 暂停执行，记录脚本名和完整错误，联系组长协调排查。不要删库重建 |
 
 Git 只同步项目文件。切换分支、拉取或回退提交都不会自动修改 MySQL 数据。历史订单缺失的标签、旧钱包未知的开户时间可保留为 `NULL`。
 
@@ -146,7 +192,7 @@ Git 只同步项目文件。切换分支、拉取或回退提交都不会自动�
 
 ## 接口约定
 
-**以下是前后端共用的第一版契约。** 目前可运行的是 SQL 和数据库测试。后端 A 提交 Flask 入口后，在这里补全依赖安装、启动命令和实际访问地址。接口路径、字段或返回格式发生变化时，同一 PR 更新本节并通知对接人。
+**以下是前后端共用的第一版契约。** 目前可运行的是 SQL 和数据库测试。后端 A 提交 Flask 入口时在 `backend/README.md` 写明依赖安装、启动命令和实际访问地址。变更接口前在 Issue 贴出新旧请求和响应，先与使用方确认，再由一人更新本节和对应样例。
 
 ### 请求、响应与权限
 
@@ -158,7 +204,11 @@ Git 只同步项目文件。切换分支、拉取或回退提交都不会自动�
 
 ### 接口清单
 
-以下路径已包含 `/api`。后端 A 负责第一张表，后端 B 负责第二张表。前端和 PPT 演示统一使用这里的名称。
+以下路径已包含 `/api`。每组前端按表中字段制作模拟数据，后端在 PR 中附上对应的真实响应。未登录、无权限和业务失败也要提供示例。
+
+#### 账号与商品接口
+
+前端 A 与后端 A 对接。前端 B 也会调用 `GET /api/me` 获取登录用户和 `GET /api/products/{id}` 获取结算商品。
 
 | 方法与路径 | 用途与主要字段 |
 | --- | --- |
@@ -169,6 +219,12 @@ Git 只同步项目文件。切换分支、拉取或回退提交都不会自动�
 | `POST /api/products` · `PATCH /api/products/{id}` | 发布或编辑。发布传 `category_id, title, description, price`，可选 `listing_tag, image_urls`。仅卖家可编辑本人商品，普通上下架只允许 `on_sale` 与 `offline` 互转 |
 | `GET /api/me/products` · `GET /api/favorites` | 我的发布、我的收藏，均按登录用户查询 |
 | `POST /api/favorites` · `DELETE /api/favorites/{id}` | 收藏传 `product_id`，取消时路径中的 `id` 为商品编号 |
+
+商品详情至少包含[结算页样例](#按功能分批联调)中的全部字段。`image_urls` 按 `sort_order, image_id` 升序排列，无图返回 `[]`，列表封面 `image_url` 取第一张或 `null`。无评价时 `star_rating` 为 `null`，`review_count` 为 `0`。
+
+#### 交易与管理接口
+
+前端 B 与后端 B 对接。商品成交或取消后，前端 A 重新查询商品状态。买家评价后，商品详情重新读取卖家星级。
 
 | 方法与路径 | 用途、权限及数据库入口 |
 | --- | --- |
@@ -181,9 +237,12 @@ Git 只同步项目文件。切换分支、拉取或回退提交都不会自动�
 | `POST /api/admin/recharge` | 仅管理员，传 `user_id, amount, request_key, remark`，金额大于零，调用 `sp_admin_top_up` |
 | `GET /api/admin/statistics` | 仅管理员，传 `start_date, end_date`（含首尾日期），按完成日期统计 `completed_orders, turnover`。汇总已完成订单的 `deal_price`，排除充值与取消 |
 
+- 钱包返回 `available_balance, frozen_balance`。充值额外返回 `transaction_id, user_id`。流水条目包含 `kind, order_id, available_delta, frozen_delta, available_after, frozen_after, created_at`。
+- 订单详情至少返回 `order_id, product_id, product_title, product_tag_snapshot, deal_price, status, payment_status`。`status` 表示订单状态，`payment_status` 表示支付状态。确认、取消和下单返回相同的三个字段，见下文示例。
+
 ### 两个联调示例
 
-**查询商品**　`GET /api/products?q=教材&page=1&page_size=20`。下面的编号和图片地址只作示例。
+**查询商品**　`GET /api/products?q=教材&page=1&page_size=20`。示例中的教材没有配图，前端显示默认封面。
 
 ```json
 {
@@ -194,7 +253,7 @@ Git 只同步项目文件。切换分支、拉取或回退提交都不会自动�
       "price": "30.00",
       "status": "on_sale",
       "listing_tag": "附笔记",
-      "image_url": "/images/book.jpg"
+      "image_url": null
     }
   ],
   "total": 1,
@@ -232,6 +291,14 @@ Git 只同步项目文件。切换分支、拉取或回退提交都不会自动�
 }
 ```
 
+前端 B 可以先按下表切换 `GET /api/wallet` 的模拟响应，分别检查三个页面状态。示例假设买家充值 100 元，购买一件 30 元的教材。
+
+| 场景 | 钱包响应 |
+| --- | --- |
+| 充值成功或确认前取消 | `{"available_balance":"100.00","frozen_balance":"0.00"}` |
+| 下单后待交付 | `{"available_balance":"70.00","frozen_balance":"30.00"}` |
+| 买家确认收货 | `{"available_balance":"70.00","frozen_balance":"0.00"}` |
+
 ### 交易规则
 
 | 事件 | 商品状态 | 订单状态 | 支付状态 | 余额变化 |
@@ -248,16 +315,27 @@ Git 只同步项目文件。切换分支、拉取或回退提交都不会自动�
 
 ### 1. 认领任务和建分支
 
-在 [Issues](https://github.com/2026DatabaseFinalHwk/Campus_market/issues) 记录负责人、交付物、依赖和验收条件。每项任务从最新 `main` 创建分支。下面以商品列表为例，分支名改成自己的任务名。工作区不干净时先在原分支保存修改。
+在 [Issues](https://github.com/2026DatabaseFinalHwk/Campus_market/issues) 记录负责人、文件范围、对接人和验收条件。每项任务从最新 `main` 创建分支。以下是第一批可同时认领的任务和建议分支名。
+
+| 负责人 | 首个 PR | 建议分支 |
+| --- | --- | --- |
+| 前端 A | 首页商品卡片、公共请求函数与导航 | `feat/market-ui` |
+| 前端 B | 独立结算页与钱包模拟数据 | `feat/checkout-ui` |
+| 后端 A | Flask 启动说明、公共连接与会话、商品列表 | `feat/market-api` |
+| 后端 B | 交易蓝图、钱包查询与独立测试 | `feat/wallet-api` |
+| PPT + Pre | 讲稿提纲与交易演示步骤 | `docs/demo-script` |
+| 组长 | 按需补充跨模块验收脚本或接手阻塞任务 | `test/trade-flow` |
+
+以下以**后端 A** 为例。换成自己的分支名，工作区不干净时先在原分支保存修改。
 
 ```powershell
 git status
 git switch main
 git pull --ff-only origin main
-git switch -c feat/product-list
+git switch -c feat/market-api
 ```
 
-建议使用 `feat/` 开发功能、`fix/` 修复问题、`docs/` 写文档、`test/` 增加测试。一个任务可以提交多次，不必每天建分支。协调好文件归属，尤其是 Flask 入口、公共样式、README、PPT 和报告主文件。
+建议使用 `feat/` 开发功能、`fix/` 修复问题、`docs/` 写文档、`test/` 增加测试。一个任务可以提交多次，不必每天建分支。优先把能独立运行的公共部分提交为小 PR，不等整组做完。遇到阻塞时，在 Issue 写清缺少的接口、预期结果和复现步骤，请组长协调，同时先做不依赖它的部分。
 
 ### 2. 检查、提交和推送
 
@@ -266,7 +344,7 @@ git switch -c feat/product-list
 ```powershell
 git status
 git diff
-git add -- backend/products.py
+git add -- backend/market/products.py
 git diff --cached
 git commit -m "feat: add product list and category filter"
 git push -u origin HEAD
@@ -277,17 +355,21 @@ git push -u origin HEAD
 ### 3. 发起 PR 与合并
 
 1. 在 GitHub 点 **Compare & pull request**，确认 `base: main`、`compare: 自己的任务分支`。关联实际 Issue 编号，写明改动、测试步骤与结果、截图、接口或 SQL 变化。
-2. 请至少一位对接成员检查 **Files changed** 并复现关键步骤。由组长或约定的审查人合并。不直接推送 `main`，不强制覆盖他人提交。
+2. 请至少一位对接成员检查 **Files changed** 并复现关键步骤。组内改动由对接人互审后合并，涉及共用接口或数据库时邀请受影响的两组一起核对。不直接推送 `main`，不强制覆盖他人提交。
 3. 如果开发期间 `main` 已更新，在自己的分支保存修改后执行 `git fetch origin`、`git merge origin/main`。有冲突时和对方逐处核对，解决后重新测试、暂存并提交。若合并前工作区干净且合并尚未完成，可用 `git merge --abort` 退出本次合并。
 4. 合并后切回 `main`，执行 `git pull --ff-only origin main`。有新数据库脚本时，组长在 PR 写明顺序、影响和检查方法，每位组员在自己的库执行。已共享的 `001` 至 `006` 保持不变，后续从 `007` 起协商编号。
 
 ### 4. 文档与交付
 
-PPT 和报告主文件分别由对应负责人统一编辑。其他组员提交可复现的示例、图表和说明，避免多人同时改同一份二进制文件。报告记录需求、概念与逻辑设计、物理设计、功能与测试，并回答功能如何影响索引、功能与表结构如何同步迭代、程序与数据库如何映射数据类型。汇报按 20 分钟准备，包含分工、设计、系统演示及答辩。
+**报告由全组分段完成。** 四位开发者随各自 PR 附上功能说明、复现步骤、预期与实际结果。前端附页面截图，后端附脱敏请求、响应和关键 SQL。可分别放在 `docs/report/` 下的 `market-ui.md`、`market-api.md`、`trade-ui.md`、`trade-api.md`，避免多人编辑同一个文件。
+
+- A 组整理需求、商品查询及索引选择，B 组整理交易流程、并发测试和 Python 与 SQL 的类型映射。
+- 组长协助整合已有的[数据库设计与数据字典](docs/marketplace-v2.md)、[钱包业务说明](docs/wallet-payment.md)和[验证记录](docs/database-validation.md)，补充功能与表结构如何同步迭代，交付前协调一人统一排版。
+- PPT + Pre 负责人从上述材料选取实测结果，按 20 分钟准备分工、设计、系统演示和答辩。模拟页面用于排练，最终展示使用实测数据。
 
 ## 联调验收
 
-在独立演示环境准备虚构管理员、买家、卖家及两件在售商品，双方初始余额为零。后端 A 负责账号和商品数据，后端 B 负责交易用例，前端走页面，组长核对数据库结果，PPT 和报告负责人记录证据。
+在独立演示环境准备虚构管理员、买家、卖家及两件在售商品，双方初始余额为零。后端 A 准备账号和商品，后端 B 核对交易与统计。前端 A 从商品详情进入结算，前端 B 接着演示下单到评价。组长协助排障和核账，主讲人按下表记录证据。
 
 | 顺序 | 操作 | 买家可用 / 冻结（元） | 卖家可用（元） | 通过条件 |
 | --- | --- | ---: | ---: | --- |
