@@ -11,6 +11,7 @@ from verify_wallet import WALLET_SCRIPTS, WalletVerifier, run_suite
 
 SCHEMA = "005_marketplace_schema.sql"
 LOGIC = "006_marketplace_logic.sql"
+STUDENT = "007_student_verification.sql"
 CHECK = "check_marketplace.sql"
 
 
@@ -59,6 +60,7 @@ class MarketplaceVerifier(WalletVerifier):
             SELECT COUNT(*) FROM wallets WHERE opened_at IS NULL;
         """, "4")
         self.user(5)
+        self.test_verification(scripts)
         self.equals("New accounts receive a timestamped zero-balance wallet", """
             SELECT COUNT(*) FROM wallets WHERE user_id=5 AND opened_at IS NOT NULL
               AND available_balance=0 AND frozen_balance=0;
@@ -95,7 +97,7 @@ class MarketplaceVerifier(WalletVerifier):
         self.test_reconciliation()
         before = self.full_snapshot()
         self.upgrade(scripts)
-        self.check("Replaying both scripts preserves all eleven tables' rows", self.full_snapshot() == before)
+        self.check("Replaying 005-007 preserves all eleven tables' rows", self.full_snapshot() == before)
         self.equals("Seller rating remains usable after replay", """
             SELECT COUNT(*) FROM v_seller_ratings WHERE seller_id=2 AND star_rating=4.50 AND review_count=2;
         """, "1")
@@ -108,7 +110,19 @@ class MarketplaceVerifier(WalletVerifier):
         self.sql(scripts[SCHEMA])
         if first_run:
             self.check_version(scripts, "NEED_006")
+            self.rejects("007 refuses a database without 006", scripts[STUDENT])
         self.sql(scripts[LOGIC])
+        if first_run:
+            self.check_version(scripts, "NEED_007")
+            self.sql("ALTER TABLE users ADD COLUMN student_id INT;")
+            self.check_version(scripts, "CHECK_REQUIRED")
+            self.rejects("007 preserves unrelated same-name columns", scripts[STUDENT])
+            self.equals("007 did not replace a teammate's column", """
+                SELECT column_type FROM information_schema.columns
+                WHERE table_schema=DATABASE() AND table_name='users' AND column_name='student_id';
+            """, "int")
+            self.sql("ALTER TABLE users DROP COLUMN student_id;")
+        self.sql(scripts[STUDENT])
         self.check_version(scripts, "READY")
         self.equals("Eleven base tables, two views, five procedures and eight triggers", """
             SELECT CONCAT(
@@ -119,6 +133,43 @@ class MarketplaceVerifier(WalletVerifier):
                 WHERE routine_schema=DATABASE() AND routine_type='PROCEDURE'),':',
                (SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema=DATABASE()));
         """, "11:2:5:8")
+
+    def test_verification(self, scripts: dict[str, str]) -> None:
+        self.equals("Existing and new users start unverified without reserved identities", """
+            SELECT COUNT(*) FROM users WHERE is_verified=0 AND verified_at IS NULL
+              AND verification_method IS NULL AND school_email IS NULL AND student_id IS NULL;
+        """, "5")
+        self.equals("Migration preserves the admin role", "SELECT role FROM users WHERE user_id=1;", "admin")
+        verified = "is_verified=1, verified_at=CURRENT_TIMESTAMP"
+        email = f"{verified}, verification_method='email', school_email='demo@example.edu'"
+        sso = f"{verified}, verification_method='sso', student_id='000123'"
+        for label, fields in (
+            ("Flag alone", "is_verified=1"),
+            ("Out-of-range Boolean", "is_verified=2"),
+            ("Unverified address", "school_email='a@example.edu'"),
+            ("Missing method", f"{verified}, school_email='a@example.edu'"),
+            ("Missing timestamp", "is_verified=1, verification_method='sso', student_id='123'"),
+            ("Missing address", f"{verified}, verification_method='email'"),
+            ("Invalid address", email.replace("demo@example.edu", "bad address")),
+            ("Email alone cannot certify a student ID", f"{email}, student_id='001'"),
+            ("Missing student ID", f"{verified}, verification_method='sso'"),
+            ("Whitespace student ID", sso.replace("000123", "  ")),
+        ):
+            self.rejects(f"Rejected: {label}", f"UPDATE users SET {fields} WHERE user_id=3;", (3819,))
+        self.sql(f"UPDATE users SET {email} WHERE user_id=3; UPDATE users SET {sso} WHERE user_id=2;")
+        self.equals("Email and SSO bindings preserve the method and leading zeroes", """
+            SELECT GROUP_CONCAT(CONCAT(verification_method,':',COALESCE(student_id,school_email))
+                                ORDER BY user_id)
+              FROM users WHERE is_verified=1;
+        """, "sso:000123,email:demo@example.edu")
+        self.rejects("An email cannot bind to two accounts",
+                     f"UPDATE users SET {email.replace('demo@','DEMO@')} WHERE user_id=4;", (1062,))
+        self.rejects("A student ID cannot bind to two accounts",
+                     f"UPDATE users SET {sso} WHERE user_id=4;", (1062,))
+        self.sql("ALTER TABLE users DROP INDEX uk_users_school_email;")
+        self.check_version(scripts, "CHECK_REQUIRED")
+        self.sql("ALTER TABLE users ADD UNIQUE KEY uk_users_school_email (school_email);")
+        self.check_version(scripts, "READY")
 
     def full_snapshot(self) -> str:
         return self.snapshot() + self.sql("""
@@ -166,5 +217,5 @@ class MarketplaceVerifier(WalletVerifier):
 
 
 if __name__ == "__main__":
-    raise SystemExit(run_suite(MarketplaceVerifier, WALLET_SCRIPTS + (SCHEMA, LOGIC, CHECK),
+    raise SystemExit(run_suite(MarketplaceVerifier, WALLET_SCRIPTS + (SCHEMA, LOGIC, STUDENT, CHECK),
                                suite="marketplace", description=__doc__))

@@ -4,6 +4,8 @@
 
 数据库为 MySQL 8.4 的 `campus_market`。一条商品记录代表一件物品，一笔订单只买一件。用户可以同时买卖，管理员可以给用户充值模拟余额。
 
+后续 [007](../database/007_student_verification.sql) 只给 `users` 添加认证字段，以下实体与联系保持不变。应用权限见[学生认证](../README.md#学生认证)。
+
 ## 小组图如何落到数据库
 
 | 图中属性或关系 | 数据库实现 | 这样设计的原因 |
@@ -73,7 +75,7 @@ erDiagram
 
 | 实体与表名 | 主键 | 其余字段和规则 |
 | --- | --- | --- |
-| 用户 `users` | `user_id` | 登录名 `username` 唯一，另存 `password_hash`、昵称 `nickname`、角色 `role`（`user` 或 `admin`）、注册时间 `created_at` |
+| 用户 `users` | `user_id` | 登录名 `username` 唯一，另存 `password_hash`、昵称 `nickname`、角色 `role`、注册时间 `created_at`。`007` 增加 `student_id`、`school_email`、`is_verified`、`verification_method`、`verified_at`，详见[数据字典](database-design.md) |
 | 商品分类 `categories` | `category_id` | 分类名 `category_name` 唯一 |
 | 商品 `products` | `product_id` | 卖家 `seller_id` 发布后不可更换，另存 `category_id`、`title`、`description`、`listing_tag`、当前标价 `price`、`status`、`created_at`、`updated_at` |
 | 商品图片 `product_images` | `image_id` | `product_id` 对应商品，`image_url` 存图片路径或网址，按 `sort_order` 再按 `image_id` 升序展示，`created_at` 记录添加时间 |
@@ -154,7 +156,7 @@ LIMIT 20;
 
 拉取 Git 代码只会更新脚本文件。每位使用本地 MySQL 的组员都要在自己的数据库里执行升级。请先按[数据库更新与验证步骤](../database/README.md)确认版本、暂停写入并备份。
 
-新建数据库从 `001` 按顺序执行到 `006`。已有数据库先运行[只读检查](../database/check_marketplace.sql)，按结果决定从哪一步开始。
+新建数据库从 `001` 按顺序执行到 `007`。已有数据库先运行[只读检查](../database/check_marketplace.sql)，按结果决定从哪一步开始。每次执行后重新检查。
 
 | 检查结果 | 下一步 |
 | --- | --- |
@@ -162,6 +164,7 @@ LIMIT 20;
 | `NEED_004` | 先运行 [004 钱包过程](../database/004_wallet_routines.sql)，再检查一次 |
 | `BASELINE` | 原有表和钱包过程已就绪，依次执行 [005 结构更新](../database/005_marketplace_schema.sql) 和 [006 业务逻辑](../database/006_marketplace_logic.sql) |
 | `NEED_006` | 确认 `005` 已成功执行后，只运行 `006` |
+| `NEED_007` | 运行 [007 学生认证字段](../database/007_student_verification.sql)，再次检查 |
 | `READY` | 更新已完成，无需重跑升级脚本 |
 | `CHECK_REQUIRED`、其他异常或 SQL 报错 | 停下来核对结构和报错，先不要继续运行后续脚本 |
 
