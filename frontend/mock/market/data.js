@@ -1,0 +1,221 @@
+import { ApiError } from "../../shared/api.js";
+
+const categories = ["教材书籍", "数码产品", "生活用品", "文体用品", "其他"].map(
+  (category_name, i) => ({ category_id: i + 1, category_name }),
+);
+const samples = [
+  [101, 1, "数据库教材", 30, "附笔记", "九成新，仅封面有轻微使用痕迹，内页无笔记。", "book"],
+  [106, 2, "头戴式蓝牙耳机", 89, "九成新", "耳罩可折叠，附充电线和收纳袋。", "phones"],
+  [107, 3, "复古绿阅读台灯", 45, "可调光", "暖白双色光，适合宿舍书桌。", "lamp"],
+  [108, 4, "羽毛球拍双拍套装", 68, "含球包", "两支球拍，送三个练习球。", "racket"],
+  [109, 2, "便携数码相机", 320, "含存储卡", "相机功能正常，附充电器和手绳。", "camera"],
+  [105, 1, "英语四级真题", 20, "附笔记", "真题册共 12 套，前 3 套有铅笔做题痕迹。", "english"],
+  [110, 5, "帆布单肩包", 18, "大容量", "可以放下 A4 文件夹，内侧有小口袋。", "bag"],
+  [111, 3, "陶瓷马克杯", 12, "全新", "奶油白釉面，容量约 350 ml。", "mug"],
+];
+const key = "cm-market-1";
+function initial() {
+  return {
+    users: [
+      {
+        user_id: 1,
+        username: "buyer",
+        nickname: "小林",
+        role: "user",
+        is_verified: true,
+        verification_method: "email",
+      },
+    ],
+    current: null,
+    favorites: {},
+    codes: {},
+    products: samples.map(
+      ([product_id, category_id, title, price, listing_tag, description, art], i) => ({
+        product_id,
+        category_id,
+        title,
+        price: price.toFixed(2),
+        listing_tag,
+        description,
+        image_urls: [],
+        art,
+        status: "on_sale",
+        seller_id: [101, 105].includes(product_id) ? 2 : 10 + i,
+        star_rating: i % 5 ? 4.8 : null,
+        review_count: i % 5 ? i + 2 : 0,
+      }),
+    ),
+  };
+}
+function fail(status, code, message) {
+  throw new ApiError(status, code, message);
+}
+function publicUser(user) {
+  const { digest, ...profile } = user;
+  return profile;
+}
+async function hash(text) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(buf)).join(".");
+}
+
+// 只在本地模拟模式读取 B 已公开的样例，用于跨页更新订单状态和评分。
+let trade;
+async function refreshTrade(db) {
+  if (trade === undefined) {
+    const res = await fetch("/trade/mock-api.js", { method: "HEAD" }).catch(() => null);
+    trade =
+      res?.ok && res.headers.get("content-type")?.includes("javascript")
+        ? await import("/trade/mock-api.js").catch(() => null)
+        : null;
+  }
+  if (!trade) return;
+  await Promise.all(
+    [101, 105].map(async (id) => {
+      const product = db.products.find((p) => p.product_id === id);
+      const other = await trade.getProduct("normal", id);
+      Object.assign(product, {
+        status: other.status,
+        star_rating: other.star_rating,
+        review_count: other.review_count,
+      });
+    }),
+  );
+}
+
+export async function simulate(path, { method = "GET", query = {}, body = {} } = {}) {
+  const db = JSON.parse(sessionStorage.getItem(key)) || initial();
+  const save = (result) => {
+    sessionStorage.setItem(key, JSON.stringify(db));
+    return result;
+  };
+  const user = db.users.find((u) => u.user_id === db.current);
+  const requireUser = () => {
+    if (!user) fail(401, "UNAUTHORIZED", "请先登录");
+  };
+  const verify = () => {
+    requireUser();
+    if (!user.is_verified) fail(403, "STUDENT_VERIFICATION_REQUIRED", "请先完成校园邮箱认证");
+  };
+  if (path === "/api/categories") return categories;
+  if (path === "/api/me") {
+    requireUser();
+    return publicUser(user);
+  }
+  if (path === "/api/logout") {
+    db.current = null;
+    return save({});
+  }
+  if (path === "/api/register") {
+    if (db.users.some((u) => u.username === body.username)) fail(409, "TAKEN", "用户名已被占用");
+    const entry = {
+      user_id: db.users.length + 20,
+      username: body.username,
+      nickname: body.nickname,
+      digest: await hash(body.username + "|" + body.password),
+      role: "user",
+      is_verified: false,
+      verification_method: null,
+    };
+    db.users.push(entry);
+    return save(publicUser(entry));
+  }
+  if (path === "/api/login") {
+    const entry = db.users.find((u) => u.username === body.username);
+    if (
+      !entry ||
+      (entry.user_id === 1
+        ? body.password !== "demo"
+        : entry.digest !== (await hash(entry.username + "|" + body.password)))
+    )
+      fail(401, "INVALID_LOGIN", "用户名或密码有误");
+    db.current = entry.user_id;
+    return save(publicUser(entry));
+  }
+  if (path.startsWith("/api/verification/email/")) {
+    requireUser();
+    if (!body.school_email.endsWith("@campus.example"))
+      fail(400, "EMAIL", "模拟邮箱请使用 @campus.example");
+    if (path.endsWith("/send")) {
+      db.codes[user.user_id] = { email: body.school_email, expires: Date.now() + 300000 };
+      return save({ sent: true });
+    }
+    const issued = db.codes[user.user_id];
+    if (
+      issued?.email !== body.school_email ||
+      issued.expires < Date.now() ||
+      body.code !== "123456"
+    )
+      fail(400, "INVALID_CODE", "请先获取验证码，并在五分钟内输入正确的演示码");
+    if (db.users.some((u) => u.email === body.school_email && u !== user))
+      fail(409, "TAKEN", "邮箱已绑定");
+    delete db.codes[user.user_id];
+    Object.assign(user, {
+      email: body.school_email,
+      is_verified: true,
+      verification_method: "email",
+      verified_at: new Date().toISOString(),
+    });
+    return save(publicUser(user));
+  }
+  if (method === "GET") await refreshTrade(db);
+  const list = db.products;
+  const id = Number(path.split("/").pop()) || body.product_id;
+  const item = list.find((p) => p.product_id === id);
+  const ids = db.favorites[db.current] || [];
+  const decorate = (p) => ({
+    ...p,
+    image_url: p.image_urls[0] || null,
+    is_favorite: ids.includes(p.product_id),
+  });
+  if (method === "GET" && path.startsWith("/api/products/")) {
+    if (!item) fail(404, "NOT_FOUND", "商品不存在");
+    return decorate(item);
+  }
+  if (method === "GET") {
+    if (path !== "/api/products") requireUser();
+    const rows = list.filter((p) => {
+      if (path === "/api/favorites") return ids.includes(p.product_id);
+      if (path === "/api/me/products") return p.seller_id === user.user_id;
+      return (
+        p.status === "on_sale" &&
+        (!query.category_id || p.category_id === Number(query.category_id)) &&
+        p.title.toLowerCase().includes((query.q || "").toLowerCase())
+      );
+    });
+    const { page = 1, page_size = 20 } = query;
+    return {
+      items: rows.slice((page - 1) * page_size, page * page_size).map(decorate),
+      total: rows.length,
+      page,
+      page_size,
+    };
+  }
+  requireUser();
+  if (path.startsWith("/api/favorites")) {
+    if (!item) fail(404, "NOT_FOUND", "商品不存在");
+    db.favorites[db.current] =
+      method === "DELETE" ? ids.filter((n) => n !== id) : [...new Set([...ids, id])];
+    return save({});
+  }
+  if (path === "/api/products" && method === "POST") {
+    verify();
+    const product = {
+      ...body,
+      product_id: 200 + list.length,
+      seller_id: user.user_id,
+      status: "on_sale",
+      star_rating: null,
+      review_count: 0,
+    };
+    list.unshift(product);
+    return save(product);
+  }
+  if (method === "PATCH" && item?.seller_id === user.user_id) {
+    if (body.status === "on_sale") verify();
+    if (!["on_sale", "offline"].includes(item.status)) fail(409, "STATUS", "商品状态已变化");
+    Object.assign(item, body);
+    return save(item);
+  }
+  fail(403, "FORBIDDEN", "无法操作此商品");
+}
