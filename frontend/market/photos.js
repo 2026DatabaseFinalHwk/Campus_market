@@ -114,12 +114,21 @@ export function setupMedia(form, original) {
     input.disabled = pictures.length >= maxPictures || processing;
     list.innerHTML = pictures.map((image, i) => row(image, i, pictures.length)).join("");
     cover.src = pictures[0]?.href || emptyCover;
-    pictures.forEach(({ href }, i) => {
+    pictures.forEach((image, i) => {
+      const { href } = image;
       if (!href) return;
       const item = list.children[i];
       const thumb = item.querySelector("img");
+      // 仅校验本次新添加的网址。旧图暂时不可用时，卖家仍可修改原商品。
+      if (image.webState) {
+        image.webState = "loading";
+        thumb.onload = () => {
+          if (item.isConnected) image.webState = "ready";
+        };
+      }
       thumb.onerror = () => {
         if (!item.isConnected) return;
+        if (image.webState) image.webState = "failed";
         item.querySelector(".small-image").textContent = "未加载";
         item.querySelector(".image-error").textContent = "加载失败，请重新选择或移除。";
       };
@@ -199,7 +208,7 @@ export function setupMedia(form, original) {
       } else if (src.length > 1024 || !/^(https?:\/\/[^/]|\/(?!\/))/i.test(src) || !imagePath(src)) {
         errors.textContent = "请输入有效的 http、https 或站内路径，最多 1024 个字符。";
       } else {
-        pictures.push({ src, href: imagePath(src) });
+        pictures.push({ src, href: imagePath(src), webState: "loading" });
         web.value = "";
         render("已添加网络图片");
       }
@@ -236,6 +245,10 @@ export function setupMedia(form, original) {
     if (processing) throw Error("请等待图片处理完成");
     if (web?.value.trim()) throw Error("图片网址尚未添加，请点添加或清空输入框");
     if (pictures.some((image) => !image.href)) throw Error("请移除失效的图片后再提交");
+    const failed = pictures.findIndex((image) => image.webState === "failed");
+    if (failed !== -1) throw Error(`第 ${failed + 1} 张网络图片加载失败，请移除或更换网址`);
+    if (pictures.some((image) => image.webState === "loading"))
+      throw Error("网络图片仍在加载，请稍后再提交或移除该图片");
     if (!mock && pictures.some((image) => image.blob))
       throw Error("上传服务尚未接入，本机照片只能预览。请先移除本机照片再发布。");
     // 真实接口永远只收到已有图片地址。Blob 仅交给浏览器内的模拟存储。

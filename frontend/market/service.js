@@ -20,11 +20,23 @@ export function safeReturn(raw) {
 export const back = safeReturn(params.get("return_to"));
 const preview = ["localhost", "127.0.0.1"].includes(location.hostname);
 const mode = params.get("api_mode") || new URL(back, location.origin).searchParams.get("api_mode");
-if (preview && ["mock", "live"].includes(mode)) sessionStorage.setItem("market-mode", mode);
-export const mock =
-  preview &&
-  (sessionStorage.getItem("market-mode") || (location.port === "8000" ? "mock" : "live")) ===
-    "mock";
+function resolveMode() {
+  if (!preview) return "live";
+  try {
+    const saved = sessionStorage.getItem("market-mode");
+    if (["mock", "live"].includes(mode)) {
+      if (saved !== mode) sessionStorage.setItem("market-mode", mode);
+      return mode;
+    }
+    if (["mock", "live"].includes(saved)) return saved;
+    return location.port === "8000" ? "mock" : "live";
+  } catch {
+    // 无法记住模式时停止本地预览，避免下一页把模拟操作发给真实接口。
+    return null;
+  }
+}
+const activeMode = resolveMode();
+export const mock = activeMode === "mock";
 
 // 仅信任本页从模拟图片库创建的临时地址。接口返回的任意 blob: 地址仍然无效。
 const previews = new Map();
@@ -34,6 +46,7 @@ if (mock) window.addEventListener("pagehide", () => {
 });
 
 export async function api(path, options) {
+  if (!activeMode) throw Error("无法读取本地预览设置，请允许本站使用浏览器存储后重新加载。");
   if (mock) {
     const { simulate } = await import("../mock/market/data.js");
     return simulate(path, options, previews);

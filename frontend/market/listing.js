@@ -46,6 +46,8 @@ export function setupGuide(form) {
   const insert = form.querySelector(".insert-guide");
   const tip = form.querySelector("#defect-tip");
   const generated = new Set();
+  const heading = (line) => line.match(/^([^：:]+)[：:]/)?.[1].trim();
+  const emptyPrompt = (line) => generated.has(heading(line)) && /^[^：:]+[：:]\s*$/.test(line);
   function update() {
     const guide = guides[guideType(category)];
     insert.textContent = guide.button;
@@ -55,13 +57,13 @@ export function setupGuide(form) {
   update();
   insert.onclick = () => {
     const lines = description.value.split("\n");
-    const headings = new Set(lines.map((line) => line.trim().split(/[：:]/, 1)[0]));
+    const headings = new Set(lines.map(heading));
     const additions = [];
-    for (const name of guides[guideType(category)].lines) {
+    const names = guides[guideType(category)].lines;
+    for (const name of names) {
       if (headings.has(name)) continue;
-      const prompt = name + "：";
-      additions.push(prompt);
-      generated.add(prompt);
+      additions.push(name + "：");
+      generated.add(name);
     }
     if (additions.length) {
       const original = description.value;
@@ -72,13 +74,12 @@ export function setupGuide(form) {
       description.setSelectionRange(caret, caret);
       description.dispatchEvent(new Event("input", { bubbles: true }));
     } else {
-      const blank = lines.find((line) => generated.has(line.trim()));
-      const pos = blank ? description.value.indexOf(blank + "\n") : -1;
-      const caret = pos < 0 ? description.value.length : pos + blank.length;
+      const blank = lines.findIndex((line) => emptyPrompt(line) && names.includes(heading(line)));
+      const caret = blank < 0 ? description.value.length : lines.slice(0, blank + 1).join("\n").length;
       description.setSelectionRange(caret, caret);
     }
     description.focus();
   };
   // 只清理本次由按钮插入、尚未填写的提示，原有商品文字不作结构化拆解。
-  return (text) => text.split(/\r?\n/).filter((line) => !generated.has(line.trim())).join("\n");
+  return (text) => text.split(/\r?\n/).filter((line) => !emptyPrompt(line)).join("\n");
 }

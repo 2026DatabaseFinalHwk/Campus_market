@@ -1,6 +1,6 @@
 import { ApiError } from "../../shared/api.js";
 import { withCampus } from "../../market/campuses.js";
-import { loadPhotos, savePhotos } from "./photo-store.js";
+import { loadPhotos, retainPhotos, savePhotos } from "./photo-store.js";
 
 const categories = ["教材书籍", "数码产品", "生活用品", "文体用品", "其他"].map(
   (category_name, i) => ({ category_id: i + 1, category_name }),
@@ -92,7 +92,16 @@ export async function simulate(
   { method = "GET", query = {}, body = {} } = {},
   previews = new Map(),
 ) {
-  const db = JSON.parse(sessionStorage.getItem(key)) || initial();
+  let db;
+  try {
+    const stored = sessionStorage.getItem(key);
+    db = stored === null ? initial() : JSON.parse(stored);
+    if (!Array.isArray(db?.users) || !Array.isArray(db.products) || !db.favorites || !db.codes)
+      throw Error();
+  } catch {
+    throw Error("无法读取本页模拟数据，请检查站点存储权限或在新标签页重新开始预览。");
+  }
+  retainPhotos(db.products);
   const save = (result) => {
     try {
       sessionStorage.setItem(key, JSON.stringify(db));

@@ -1,7 +1,28 @@
 // 只由模拟接口调用。图片二进制存在 IndexedDB，商品记录中仅保存短编号。
 const storeName = "images";
 const isKey = (value) => typeof value === "string" && /^cm-photo:[a-f0-9]{32}$/.test(value);
-const day = 24 * 60 * 60 * 1000;
+
+// 复制标签页会复制商品记录，但两个页面仍引用同一份图片。按照片编号共享读锁。
+const readers = new Map();
+export function retainPhotos(products) {
+  if (!navigator.locks) return;
+  for (const product of products) {
+    for (const key of product.image_urls || []) {
+      if (!isKey(key) || readers.has(key)) continue;
+      let release;
+      const lifetime = new Promise((resolve) => {
+        release = resolve;
+      });
+      const held = navigator.locks.request(key, { mode: "shared" }, () => lifetime);
+      readers.set(key, { release, held });
+      held.catch(() => readers.delete(key));
+    }
+  }
+}
+window.addEventListener("pagehide", () => {
+  for (const reader of readers.values()) reader.release();
+  readers.clear();
+});
 
 function newKey() {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -12,8 +33,7 @@ function transaction(mode, action) {
   return new Promise((resolve, reject) => {
     const open = indexedDB.open("cm-market-preview-photos", 1);
     open.onupgradeneeded = () => {
-      const store = open.result.createObjectStore(storeName);
-      store.createIndex("created", "created");
+      open.result.createObjectStore(storeName);
     };
     open.onerror = () => reject(open.error);
     open.onsuccess = () => {
@@ -57,6 +77,18 @@ async function removePhotos(keys) {
   }).catch(() => {});
 }
 
+async function retirePhoto(key) {
+  const reader = readers.get(key);
+  // 无法确认其他页面是否仍在使用时，保留浏览器中的副本。
+  if (!reader) return;
+  readers.delete(key);
+  reader.release();
+  await reader.held;
+  await navigator.locks.request(key, { ifAvailable: true }, (lock) => {
+    if (lock) return removePhotos([key]);
+  });
+}
+
 // 本次新图片全部写完再更新商品，商品保存失败时回收新图，保留原图可供重试。
 export async function savePhotos(product, previous, products, save) {
   const added = new Map();
@@ -66,20 +98,10 @@ export async function savePhotos(product, previous, products, save) {
     added.set(key, entry);
     return key;
   });
-  const linked = new Set(products.flatMap((p) => p.image_urls).filter(isKey));
   if (added.size) {
     try {
       await transaction("readwrite", (store) => {
-        const created = Date.now();
-        for (const [id, blob] of added) store.add({ created, blob }, id);
-        // 再次保存时清理超过一天且已不在当前模拟商品中的旧图。
-        const cursor = store.index("created").openKeyCursor(IDBKeyRange.upperBound(created - day));
-        cursor.onsuccess = () => {
-          const row = cursor.result;
-          if (!row) return;
-          if (!linked.has(row.primaryKey)) store.delete(row.primaryKey);
-          row.continue();
-        };
+        for (const [id, blob] of added) store.add({ blob }, id);
       });
     } catch {
       throw Error("浏览器未能保存图片，请检查本地存储权限或可用空间，再重试。");
@@ -91,6 +113,11 @@ export async function savePhotos(product, previous, products, save) {
     await removePhotos([...added.keys()]);
     throw error;
   }
-  await removePhotos(previous.filter((key) => isKey(key) && !linked.has(key)));
+  // IndexedDB 跨标签页共享，当前页的商品列表无法判断其他标签页的照片是否过期。
+  // 仅回收本次编辑明确移除、且当前列表没有再使用的照片。
+  const removed = previous.filter(
+    (key) => isKey(key) && !products.some((item) => item.image_urls?.includes(key)),
+  );
+  await Promise.allSettled(removed.map(retirePhoto));
   return product;
 }

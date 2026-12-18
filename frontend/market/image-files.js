@@ -34,13 +34,20 @@ export async function preparePhoto(file) {
   const source = new Image();
   const canvas = document.createElement("canvas");
   try {
-    source.src = url;
-    await source.decode().catch(() => {
-      throw Error("浏览器无法读取照片，请换用 JPG 或 PNG");
+    // 先读取尺寸，再请求完整解码，避免主动展开超大照片的像素缓冲区。
+    const unreadable = "浏览器无法读取照片，请换用 JPG 或 PNG";
+    source.decoding = "async";
+    await new Promise((resolve, reject) => {
+      source.onload = resolve;
+      source.onerror = () => reject(Error(unreadable));
+      source.src = url;
     });
     const { naturalWidth: width, naturalHeight: height } = source;
     if (!width || !height || width * height > 64000000)
       throw Error("图片分辨率异常，请试试较小的照片");
+    await source.decode().catch(() => {
+      throw Error(unreadable);
+    });
     const scale = Math.min(1, maxSide / Math.max(width, height));
     canvas.width = Math.max(1, Math.round(width * scale));
     canvas.height = Math.max(1, Math.round(height * scale));
