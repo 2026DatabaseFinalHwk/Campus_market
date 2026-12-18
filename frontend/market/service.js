@@ -26,10 +26,17 @@ export const mock =
   (sessionStorage.getItem("market-mode") || (location.port === "8000" ? "mock" : "live")) ===
     "mock";
 
+// 仅信任本页从模拟图片库创建的临时地址。接口返回的任意 blob: 地址仍然无效。
+const previews = new Map();
+if (mock) window.addEventListener("pagehide", () => {
+  for (const url of previews.values()) URL.revokeObjectURL(url);
+  previews.clear();
+});
+
 export async function api(path, options) {
   if (mock) {
     const { simulate } = await import("../mock/market/data.js");
-    return simulate(path, options);
+    return simulate(path, options, previews);
   }
   return request(path, options);
 }
@@ -44,6 +51,7 @@ export function needsVerification(pathname) {
 
 // 仅接受无用户名密码的 HTTP(S) 图片或站内路径。编辑时也兼容已有相对路径。
 export function imagePath(value) {
+  if (mock && previews.has(value)) return previews.get(value);
   if (typeof value !== "string" || !value.trim() || /[\\\x00-\x1f]/.test(value)) return "";
   try {
     const src = value.trim();

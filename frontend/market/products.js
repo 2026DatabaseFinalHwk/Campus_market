@@ -170,7 +170,7 @@ async function detail({ app, user }) {
   const p = await api("/api/products/" + id);
   if (productId(p.product_id) !== id) throw Error("返回的商品编号不一致，请重新加载");
   const own = user && Number(user.user_id) === Number(p.seller_id);
-  const images = (p.image_urls || []).map(imagePath).filter(Boolean);
+  const images = (p.image_urls || []).filter(imagePath);
   const rating =
     p.star_rating == null || !Number(p.review_count)
       ? "暂无评价"

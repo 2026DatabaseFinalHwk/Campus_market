@@ -10,7 +10,7 @@ import {
 import { categories } from "./products.js";
 import { campuses, readCampus, withCampus } from "./campuses.js";
 import { amountOf, setupGuide } from "./listing.js";
-import { imageUrls, mediaFields, setupMedia } from "./photos.js";
+import { mediaFields, setupMedia } from "./photos.js";
 export { auth, verify, editor };
 
 function mount({ app, run }, title, content, label, submit, wide = false) {
@@ -183,13 +183,13 @@ async function editor(context) {
     </div>
     <label>标签（选填）<input name="listing_tag" maxlength="50" value="${esc(p.listing_tag)}" placeholder="例如，附笔记"></label>
     </section>
-    ${mediaFields(original)}`,
+    ${mediaFields()}`,
     id ? "保存修改" : "确认发布",
     async (data) => {
       const amount = amountOf(data.price);
       if (!amount)
         throw Error("请输入非负金额，整数最多 8 位，小数最多 2 位");
-      const images = imageUrls(data.image_urls, original);
+      const images = readImages();
       const body = {
         title: data.title.trim(),
         description: withCampus(cleanDescription(data.description), data.campus),
@@ -210,7 +210,7 @@ async function editor(context) {
     true,
   );
   const cleanDescription = setupGuide(form);
-  setupMedia(form, original);
+  const readImages = setupMedia(form, original);
   const select = form.elements.campus;
   function showDistrict() {
     const district = campuses.get(select.value);

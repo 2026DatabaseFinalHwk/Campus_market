@@ -1,5 +1,6 @@
 import { ApiError } from "../../shared/api.js";
 import { withCampus } from "../../market/campuses.js";
+import { loadPhotos, savePhotos } from "./photo-store.js";
 
 const categories = ["教材书籍", "数码产品", "生活用品", "文体用品", "其他"].map(
   (category_name, i) => ({ category_id: i + 1, category_name }),
@@ -86,10 +87,18 @@ async function refreshTrade(db) {
   }
 }
 
-export async function simulate(path, { method = "GET", query = {}, body = {} } = {}) {
+export async function simulate(
+  path,
+  { method = "GET", query = {}, body = {} } = {},
+  previews = new Map(),
+) {
   const db = JSON.parse(sessionStorage.getItem(key)) || initial();
   const save = (result) => {
-    sessionStorage.setItem(key, JSON.stringify(db));
+    try {
+      sessionStorage.setItem(key, JSON.stringify(db));
+    } catch {
+      throw Error("无法保存本次模拟操作，请检查浏览器的站点存储权限和可用空间。");
+    }
     return result;
   };
   const user = db.users.find((u) => u.user_id === db.current);
@@ -173,6 +182,7 @@ export async function simulate(path, { method = "GET", query = {}, body = {} } =
   });
   if (method === "GET" && path.startsWith("/api/products/")) {
     if (!item) fail(404, "NOT_FOUND", "商品不存在");
+    await loadPhotos(item.image_urls, previews);
     return decorate(item);
   }
   if (method === "GET") {
@@ -187,8 +197,10 @@ export async function simulate(path, { method = "GET", query = {}, body = {} } =
       );
     });
     const { page = 1, page_size = 20 } = query;
+    const items = rows.slice((page - 1) * page_size, page * page_size).map(decorate);
+    await loadPhotos(items.map((product) => product.image_url), previews);
     return {
-      items: rows.slice((page - 1) * page_size, page * page_size).map(decorate),
+      items,
       total: rows.length,
       page,
       page_size,
@@ -212,13 +224,14 @@ export async function simulate(path, { method = "GET", query = {}, body = {} } =
       review_count: 0,
     };
     list.unshift(product);
-    return save(product);
+    return savePhotos(product, [], list, save);
   }
   if (method === "PATCH" && item?.seller_id === user.user_id) {
     if (body.status === "on_sale") verify();
     if (!["on_sale", "offline"].includes(item.status)) fail(409, "STATUS", "商品状态已变化");
+    const previous = item.image_urls;
     Object.assign(item, body);
-    return save(item);
+    return body.image_urls ? savePhotos(item, previous, list, save) : save(item);
   }
   fail(403, "FORBIDDEN", "无法操作此商品");
 }

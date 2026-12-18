@@ -75,7 +75,9 @@
   display: block;
 }
 #guide-help,
-#image-help {
+#image-help,
+#image-note,
+#image-status {
   color: var(--muted);
   font-size: 13px;
   margin-top: 5px;
@@ -104,12 +106,75 @@
 .preview-price {
   display: inline-flex;
 }
-#image-input {
-  font-size: 14px;
-  overflow-wrap: anywhere;
+#image-count {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
 }
-#image-input[aria-invalid="true"] {
-  border-color: #b34635;
+.field-heading label[for="image-input"] {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.fields .photo-picker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  gap: 12px;
+  padding: 14px 10px;
+  background: #f2f8f1;
+  color: var(--green);
+  border: 1.5px dashed #76a68d;
+  border-radius: 14px;
+  cursor: pointer;
+}
+.fields .photo-picker input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: inherit;
+  opacity: 0;
+}
+.photo-picker .picker-hint {
+  display: block;
+  font-weight: 400;
+  color: #496b5b;
+}
+.photo-picker:hover,
+.photo-picker.dragging {
+  background: #e4f2e7;
+  border-color: var(--green);
+}
+.photo-picker:focus-within {
+  outline: 3px solid #d88c2e;
+  outline-offset: 3px;
+}
+.photo-picker:has(input:disabled) {
+  opacity: 0.7;
+  cursor: default;
+}
+.photo-picker[aria-busy] {
+  cursor: progress;
+}
+#image-status {
+  color: var(--green);
+}
+#image-status:empty {
+  display: none;
+}
+.web-photo {
+  margin-top: 10px;
+  color: var(--green);
+  font-size: 14px;
+}
+.web-photo summary {
+  cursor: pointer;
+  margin-bottom: 8px;
+}
+#file-errors {
+  font-size: 13px;
 }
 .image-list {
   padding: 0;
@@ -167,13 +232,6 @@
 .photo-actions {
   gap: 5px;
   margin-top: 6px;
-}
-.visually-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
 }
 @media (max-width: 820px) {
   .wide {
