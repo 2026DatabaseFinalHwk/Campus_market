@@ -64,6 +64,7 @@ const dom = {
   successDealPrice: document.getElementById("success-deal-price"),
   successPaymentStatus: document.getElementById("success-payment-status"),
   successWalletNote: document.getElementById("success-wallet-note"),
+  successWalletRetry: document.getElementById("success-wallet-retry"),
   successOrdersLink: document.getElementById("success-orders-link"),
   successWalletLink: document.getElementById("success-wallet-link"),
 };
@@ -75,7 +76,10 @@ const state = {
   me: null,
   product: null,
   wallet: null,
+  walletRefreshing: false,
   walletRefreshFailed: false,
+  productRefreshing: false,
+  productCheckFailed: false,
   requestKey: null,
   submitting: false,
   order: null,
@@ -167,13 +171,25 @@ function renderProduct(product) {
   }
 }
 
-function renderWallet(wallet) {
+function renderWallet(wallet = state.wallet) {
+  if (!wallet) {
+    const placeholder = state.walletRefreshing ? "刷新中…" : "—";
+    dom.walletAvailable.textContent = placeholder;
+    dom.walletFrozen.textContent = placeholder;
+    dom.balanceWarning.hidden = true;
+    return;
+  }
+
   dom.walletAvailable.textContent = formatAmount(wallet.available_balance);
   dom.walletFrozen.textContent = formatAmount(wallet.frozen_balance);
 
   const availableCents = amountToCents(wallet.available_balance);
   const priceCents = amountToCents(state.product?.price);
   const insufficient =
+    !state.order &&
+    !state.walletRefreshing &&
+    !state.productCheckFailed &&
+    state.product?.status === "on_sale" &&
     availableCents !== null &&
     priceCents !== null &&
     availableCents < priceCents;
@@ -185,10 +201,14 @@ function updateSubmitState() {
   const product = state.product;
   let label = "确认下单并冻结款项";
 
-  if (state.submitting) {
+  if (state.productRefreshing) {
+    label = "正在核对商品信息…";
+  } else if (state.submitting) {
     label = "正在冻结款项…";
   } else if (state.order) {
     label = "下单成功";
+  } else if (state.productCheckFailed) {
+    label = "请刷新页面核对商品";
   } else if (product && product.status !== "on_sale") {
     label = `商品${productStatusLabel(product.status)}，无法下单`;
   } else if (product?.price) {
@@ -198,13 +218,19 @@ function updateSubmitState() {
   dom.placeOrderLabel.textContent = label;
   dom.placeOrderButton.disabled = Boolean(
     state.submitting ||
+      state.productRefreshing ||
+      state.productCheckFailed ||
       state.order ||
       !state.me?.is_verified ||
       product?.status !== "on_sale" ||
       !state.requestKey,
   );
 
-  if (state.submitting) {
+  if (state.productRefreshing) {
+    dom.submitHint.textContent = "正在重新读取商品的最新价格和状态，请稍候。";
+  } else if (state.productCheckFailed) {
+    dom.submitHint.textContent = "暂时无法确认商品的最新状态，请刷新页面后再试。";
+  } else if (state.submitting) {
     dom.submitHint.textContent = "正在提交，请勿关闭或刷新页面。";
   } else if (product && product.status !== "on_sale") {
     dom.submitHint.textContent = "该商品当前不可购买，请返回商品详情重新查看。";
@@ -254,16 +280,19 @@ function showOrderSuccess(order) {
 }
 
 function renderSuccessWalletNote() {
-  if (state.wallet) {
+  if (state.walletRefreshFailed) {
+    dom.successWalletNote.textContent =
+      "订单已创建，但余额刷新失败。订单结果不受影响，请重新刷新余额核对。";
+  } else if (state.walletRefreshing || !state.wallet) {
+    dom.successWalletNote.textContent = "正在刷新余额…";
+  } else {
     dom.successWalletNote.textContent = `余额已更新：可用 ${formatAmount(
       state.wallet.available_balance,
     )}，冻结 ${formatAmount(state.wallet.frozen_balance)}。`;
-  } else if (state.walletRefreshFailed) {
-    dom.successWalletNote.textContent =
-      "订单已创建，但余额刷新失败，请稍后刷新页面核对。";
-  } else {
-    dom.successWalletNote.textContent = "正在刷新余额…";
   }
+
+  dom.successWalletRetry.hidden = !state.walletRefreshFailed;
+  dom.successWalletRetry.disabled = state.walletRefreshing;
 }
 
 function isVerificationRequired(error) {
@@ -317,6 +346,15 @@ function showFatalForLoadError(error) {
   });
 }
 
+function showOrderFeedback({ title, message, note, tone = "danger" }) {
+  dom.orderFeedback.classList.toggle("inline-alert--warning", tone === "warning");
+  dom.orderFeedback.classList.toggle("inline-alert--danger", tone !== "warning");
+  dom.feedbackTitle.textContent = title;
+  dom.feedbackMessage.textContent = message;
+  dom.feedbackNote.textContent = note;
+  dom.orderFeedback.hidden = false;
+}
+
 function showOrderError(error) {
   let title = "下单未完成";
   let message = error?.message || "请稍后重试。";
@@ -348,18 +386,43 @@ function showOrderError(error) {
     note = "请刷新页面后重新发起购买。";
   }
 
-  dom.orderFeedback.classList.toggle("inline-alert--warning", tone === "warning");
-  dom.orderFeedback.classList.toggle("inline-alert--danger", tone !== "warning");
-  dom.feedbackTitle.textContent = title;
-  dom.feedbackMessage.textContent = message;
-  dom.feedbackNote.textContent = note;
-  dom.orderFeedback.hidden = false;
+  showOrderFeedback({ title, message, note, tone });
 }
 
 async function refreshWallet() {
   const wallet = await getWallet();
+  if (
+    !wallet ||
+    amountToCents(wallet.available_balance) === null ||
+    amountToCents(wallet.frozen_balance) === null
+  ) {
+    throw Error("钱包数据格式不正确");
+  }
   state.wallet = wallet;
   renderWallet(wallet);
+  return wallet;
+}
+
+async function retrySuccessWalletRefresh() {
+  if (state.walletRefreshing || !state.order) {
+    return;
+  }
+
+  state.wallet = null;
+  state.walletRefreshing = true;
+  state.walletRefreshFailed = false;
+  renderWallet();
+  renderSuccessWalletNote();
+
+  try {
+    await refreshWallet();
+  } catch {
+    state.walletRefreshFailed = true;
+  } finally {
+    state.walletRefreshing = false;
+    renderWallet();
+    renderSuccessWalletNote();
+  }
 }
 
 async function refreshWalletAfterFailure() {
@@ -367,6 +430,65 @@ async function refreshWalletAfterFailure() {
     await refreshWallet();
   } catch {
     // 下单失败已经给出提示，余额刷新失败不覆盖原提示。
+  }
+}
+
+async function refreshProductAfterConflict(error) {
+  const previousPrice = state.product?.price;
+  state.productRefreshing = true;
+  state.productCheckFailed = false;
+  state.requestKey = null;
+  updateSubmitState();
+
+  try {
+    const freshProduct = await getProduct(productId);
+    state.product = freshProduct;
+    renderProduct(freshProduct);
+
+    if (freshProduct.status === "on_sale") {
+      state.requestKey = newRequestKey();
+      if (error?.code === "PRICE_CHANGED") {
+        const priceChanged =
+          amountToCents(previousPrice) !== amountToCents(freshProduct.price);
+        showOrderFeedback({
+          title: priceChanged ? "价格已更新" : "商品信息已更新",
+          message: priceChanged
+            ? `商品价格已从 ${formatAmount(previousPrice)} 调整为 ${formatAmount(freshProduct.price)}，请核对后再次确认下单。`
+            : "商品信息已更新，请核对最新价格后再次确认下单。",
+          note: "再次确认会使用新的请求编号，并按最新价格冻结款项。",
+          tone: "warning",
+        });
+      } else {
+        showOrderFeedback({
+          title: "商品状态已更新",
+          message: "商品当前仍在售，请核对后再次确认下单。",
+          note: "再次确认会使用新的请求编号。",
+          tone: "warning",
+        });
+      }
+    } else {
+      showOrderFeedback({
+        title: "商品已不可购买",
+        message: `商品当前${productStatusLabel(freshProduct.status)}，无法继续下单。`,
+        note: "请返回商品详情查看最新状态。",
+        tone: "warning",
+      });
+    }
+
+    if (state.wallet) {
+      renderWallet(state.wallet);
+    }
+  } catch {
+    state.productCheckFailed = true;
+    showOrderFeedback({
+      title: "无法核对最新商品信息",
+      message: "暂时无法读取商品的最新价格和状态，请刷新页面后再试。",
+      note: "为避免按旧价格下单，当前按钮已停用。",
+      tone: "warning",
+    });
+  } finally {
+    state.productRefreshing = false;
+    updateSubmitState();
   }
 }
 
@@ -437,19 +559,26 @@ async function handlePlaceOrder() {
     });
 
     state.order = order;
+    state.requestKey = null;
 
     // 后端下单成功后商品会转为已预订，先同步当前页展示。
     state.product = { ...state.product, status: "reserved" };
+    state.wallet = null;
+    state.walletRefreshing = true;
+    state.walletRefreshFailed = false;
     renderProduct(state.product);
+    renderWallet();
     showOrderSuccess(order);
 
     try {
       await refreshWallet();
-      state.walletRefreshFailed = false;
     } catch {
       state.walletRefreshFailed = true;
+    } finally {
+      state.walletRefreshing = false;
+      renderWallet();
+      renderSuccessWalletNote();
     }
-    renderSuccessWalletNote();
   } catch (error) {
     if (isVerificationRequired(error)) {
       state.me = { ...state.me, is_verified: false };
@@ -463,10 +592,28 @@ async function handlePlaceOrder() {
       return;
     }
 
-    showOrderError(error);
+    if (
+      error?.code === "PRICE_CHANGED" ||
+      error?.code === "PRODUCT_NOT_AVAILABLE"
+    ) {
+      showOrderFeedback({
+        title: "正在核对商品信息",
+        message: "商品价格或状态可能已变化，正在重新读取最新信息。",
+        note: "核对完成前不会再次提交订单，请稍候。",
+        tone: "warning",
+      });
+      await refreshProductAfterConflict(error);
+    } else {
+      showOrderError(error);
 
-    if (error?.status === 409) {
-      await refreshWalletAfterFailure();
+      if (error?.status === 409) {
+        await refreshWalletAfterFailure();
+      }
+
+      if (error?.status >= 400 && error?.status < 500) {
+        // 明确的业务拒绝没有创建订单；下一次尝试属于新的购买操作。
+        state.requestKey = newRequestKey();
+      }
     }
   } finally {
     state.submitting = false;
@@ -480,6 +627,9 @@ function init() {
   });
   dom.placeOrderButton.addEventListener("click", () => {
     handlePlaceOrder();
+  });
+  dom.successWalletRetry.addEventListener("click", () => {
+    retrySuccessWalletRefresh();
   });
 
   initMockToolbar();
