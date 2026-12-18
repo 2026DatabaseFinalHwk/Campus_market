@@ -209,9 +209,10 @@ python -m http.server 8000 --bind 127.0.0.1 --directory frontend
 
 ## 8. 待协作与已知缺口
 
-以下事项需要和对应成员确认，页面侧已保留兼容或提示：
+完整的对接对象、编号、确认内容和 Issue/PR 文案见 [trade-ui-handoff.md](trade-ui-handoff.md)。以下为摘要：
 
 - **前端 A**：认证页是否接受 `return_to`；`401` 后的登录入口地址；公共导航与 `shared/api.js` 的接入方式。
+- **后端 A**：会话和 `GET /api/me` 字段；`GET /api/products/{id}` 的结算字段；Flask 对 `/trade/` 的托管与 `trade_bp` 注册。
 - **后端 B**：
   - 订单列表和详情是否返回 `buyer_id`、`seller_id`、`reviewed`、`review` 等字段，以便判断角色和避免已评价订单再次出现评价表单。
   - 管理员充值响应是否返回 `transaction_id`、`user_id`、`available_balance`、`frozen_balance`。
@@ -235,4 +236,4 @@ python -m http.server 8000 --bind 127.0.0.1 --directory frontend
 - `frontend/trade/favicon.svg`
 - `frontend/trade/vendor/echarts.min.js`、`vendor/README.md`
 - `frontend/mock/trade/*.json`
-- `docs/report/trade-ui.md` 及本目录的截图
+- `docs/report/trade-ui.md`、`docs/report/trade-ui-handoff.md` 及本目录的截图
