@@ -1,5 +1,5 @@
 import { renderNav } from "../shared/nav.js";
-import { api, gate, params, back, mock, tradeLink, here } from "./service.js";
+import { api, gate, params, back, mock, tradeLink, here, needsVerification } from "./service.js";
 import { catalog, detail, manage } from "./products.js";
 import { auth, verify, editor } from "./forms.js";
 
@@ -13,12 +13,13 @@ function toast(message) {
   clearTimeout(timer);
   timer = setTimeout(() => (box.hidden = true), 4500);
 }
+// 仅在用户操作时重定向，避免资源接口持续拒绝请求时在两个页面间循环跳转。
 function redirect(error) {
   if (error.status === 401 && page !== "login") {
     location.replace(gate("login"));
     return true;
   }
-  if (error.code === "STUDENT_VERIFICATION_REQUIRED" && page !== "verify") {
+  if (error.status === 403 && error.code === "STUDENT_VERIFICATION_REQUIRED" && page !== "verify") {
     location.replace(gate("verify"));
     return true;
   }
@@ -35,7 +36,7 @@ async function run(button, action) {
     if (output) output.textContent = error.message;
     else toast(error.message);
   } finally {
-    if (button) button.disabled = false;
+    if (button && !button.dataset.leaving) button.disabled = false;
   }
 }
 
@@ -71,7 +72,6 @@ async function start() {
       if (button) run(button, () => manage(button, context));
     });
   } catch (error) {
-    if (redirect(error)) return;
     app.innerHTML =
       '<section class="panel narrow"><h1>暂时无法显示</h1><p></p><a class="btn" href="/">返回首页</a> <button class="btn light" id="retry">重新加载</button></section>';
     app.querySelector("p").textContent = error.message;
@@ -85,13 +85,14 @@ document.addEventListener("click", async (e) => {
   if (!link || e.ctrlKey || e.metaKey) return;
   e.preventDefault();
   if (mock) {
-    const res = await fetch(link.href, { method: "HEAD" }).catch(() => null);
-    if (!res?.ok) return toast("当前没有前端 B 页面，请用联合预览打开。");
     if (link.dataset.trade && !["101", "105"].includes(link.dataset.trade))
       return toast("B 组模拟结算支持商品 101 和 105，请试试数据库教材。");
+    const res = await fetch(link.href, { method: "HEAD" }).catch(() => null);
+    if (!res?.ok) return toast("交易页尚未合入，当前可独立预览账号与商品功能。");
+    sessionStorage.setItem("market-trade-preview", "1");
   }
   if (!user) return location.assign(gate("login", link.pathname + link.search));
-  if (!user.is_verified && !link.pathname.endsWith("orders.html"))
+  if (!user.is_verified && needsVerification(link.pathname))
     return location.assign(gate("verify", link.pathname + link.search));
   location.assign(link.href);
 });

@@ -1,11 +1,19 @@
 import { esc } from "../shared/nav.js";
-import { api, mock, params, returnAfterAuth, verification } from "./service.js";
+import {
+  api,
+  mock,
+  params,
+  returnAfterAuth,
+  verification,
+  productId,
+  imagePath,
+} from "./service.js";
 import { categories } from "./products.js";
 export { auth, verify, editor };
 
 function mount({ app, run }, title, content, label, submit, wide = false) {
   app.innerHTML = `<section class="panel ${wide ? "wide" : "narrow"}"><h1>${title}</h1>
-    <form class="fields">${content}<output role="alert"></output><button class="btn" type="submit">${label}</button></form></section>`;
+    <form class="fields" method="post">${content}<output role="alert"></output><button class="btn" type="submit">${label}</button></form></section>`;
   const form = app.querySelector("form");
   const button = form.querySelector("[type=submit]");
   form.oninput = () => {
@@ -13,12 +21,46 @@ function mount({ app, run }, title, content, label, submit, wide = false) {
   };
   form.onsubmit = (e) => {
     e.preventDefault();
-    run(button, () => submit(Object.fromEntries(new FormData(form))));
+    if (form.getAttribute("aria-busy") === "true") return;
+    const values = Object.fromEntries(new FormData(form));
+    run(button, async () => {
+      form.setAttribute("aria-busy", "true");
+      const fields = [
+        ...form.querySelectorAll("input, textarea, select, button[type=button]"),
+      ].filter((field) => !field.disabled);
+      fields.forEach((field) => (field.disabled = true));
+      try {
+        await submit(values);
+        button.dataset.leaving = "true";
+      } finally {
+        form.removeAttribute("aria-busy");
+        if (!form.dataset.confirming) fields.forEach((field) => (field.disabled = false));
+      }
+    });
   };
   return form;
 }
+// 登录或核验已经成功后，重试只读取会话，不重复发起登录或消耗验证码。
+async function confirmSession(form, requireVerified) {
+  form.dataset.confirming = "true";
+  const secret = form.querySelector("input[type=password],input[name=code]");
+  if (secret) secret.value = "";
+  form.querySelector("[type=submit]").textContent = "重新读取账号状态";
+  const profile = await api("/api/me").catch((error) => {
+    if (error.status === 401 && !requireVerified) {
+      // 登录响应成功但会话未建立时，让用户能重新登录。
+      delete form.dataset.confirming;
+      form.querySelectorAll("input").forEach((field) => (field.disabled = false));
+      form.querySelector("[type=submit]").textContent = "登录";
+      throw Error("登录会话已失效，请重新输入密码");
+    }
+    throw error;
+  });
+  if (requireVerified && !profile.is_verified) throw Error("认证状态尚未更新，请稍后重试");
+  returnAfterAuth(profile);
+}
 function auth(context, register = false, username = "") {
-  if (context.user) return returnAfterAuth();
+  if (context.user) return returnAfterAuth(context.user);
   const form = mount(
     context,
     register ? "注册校园集市" : "登录校园集市",
@@ -29,6 +71,7 @@ function auth(context, register = false, username = "") {
     <label>密码<input name="password" type="password" autocomplete="${register ? "new" : "current"}-password" required></label>`,
     register ? "注册" : "登录",
     async (data) => {
+      if (form.dataset.confirming) return confirmSession(form, false);
       data.username = data.username.trim();
       if (!data.username || (register && !data.nickname.trim())) throw Error("请填写用户名和昵称");
       if (register) {
@@ -38,22 +81,23 @@ function auth(context, register = false, username = "") {
         return context.toast("注册成功，请用新账号登录");
       }
       await api("/api/login", { method: "POST", body: data });
-      await api("/api/me");
-      returnAfterAuth();
+      return confirmSession(form, false);
     },
   );
   form.insertAdjacentHTML(
     "afterend",
     `<button class="switch">${register ? "已有账号，去登录" : "没有账号？立即注册"}</button>`,
   );
-  form.nextElementSibling.onclick = () => auth(context, !register);
+  form.nextElementSibling.onclick = () => {
+    if (!form.hasAttribute("aria-busy")) auth(context, !register);
+  };
 }
 
 function verify(context) {
   if (context.user.is_verified) {
     context.app.innerHTML = `<section class="panel narrow"><h1>${verification(context.user)}</h1>
     <p>当前账号已取得交易资格。</p><button class="btn">返回</button></section>`;
-    context.app.querySelector("button").onclick = returnAfterAuth;
+    context.app.querySelector("button").onclick = () => returnAfterAuth(context.user);
     return;
   }
   const form = mount(
@@ -61,36 +105,49 @@ function verify(context) {
     "校园邮箱认证",
     `
     <aside>${mock ? "模拟模式不会发送邮件。请填入如 lin@campus.example 的虚构地址，获取后输入 123456。" : "请使用学校分配的邮箱收取验证码。"}</aside>
-    <label>校园邮箱<input type="email" name="school_email" required maxlength="254"></label>
+    <label>校园邮箱<input type="email" name="school_email" required maxlength="100"></label>
     <label>验证码<span class="row"><input name="code" autocomplete="one-time-code" required><button type="button" class="btn light">获取验证码</button></span></label>`,
     "确认认证",
     async (data) => {
+      if (form.dataset.confirming) return confirmSession(form, true);
+      data.code = data.code.trim();
+      if (!data.code) throw Error("请输入验证码");
       await api("/api/verification/email/confirm", { method: "POST", body: data });
-      const profile = await api("/api/me");
-      if (!profile.is_verified) throw Error("认证状态尚未更新，请稍后重试");
-      returnAfterAuth();
+      return confirmSession(form, true);
     },
   );
   const send = form.querySelector("[type=button]");
   send.onclick = () =>
     context.run(send, async () => {
-      if (!form.elements.school_email.reportValidity()) return;
-      await api("/api/verification/email/send", {
-        method: "POST",
-        body: { school_email: form.elements.school_email.value },
-      });
+      const email = form.elements.school_email;
+      if (form.hasAttribute("aria-busy") || !email.reportValidity()) return;
+      form.setAttribute("aria-busy", "true");
+      email.readOnly = true;
+      const confirmButton = form.querySelector("[type=submit]");
+      confirmButton.disabled = true;
+      try {
+        const result = await api("/api/verification/email/send", {
+          method: "POST",
+          body: { school_email: email.value },
+        });
+        if (!result?.sent) throw Error("验证码未发出，请稍后重试");
+      } finally {
+        email.readOnly = false;
+        confirmButton.disabled = false;
+        form.removeAttribute("aria-busy");
+      }
       context.toast(mock ? "演示验证码为 123456" : "验证码已发送，请查收邮件");
       form.elements.code.focus();
     });
 }
 
 async function editor(context) {
-  const id = params.get("product_id");
-  if (id !== null && !/^[1-9]\d*$/.test(id)) throw Error("商品编号无效");
+  const id = params.has("product_id") ? productId(params.get("product_id")) : null;
   const [groups, p] = await Promise.all([categories(), id ? api("/api/products/" + id) : {}]);
   if (
     id &&
-    (Number(p.seller_id) !== Number(context.user.user_id) ||
+    (productId(p.product_id) !== id ||
+      Number(p.seller_id) !== Number(context.user.user_id) ||
       !["on_sale", "offline"].includes(p.status))
   )
     throw Error("只能编辑自己在售或已下架的商品");
@@ -104,7 +161,7 @@ async function editor(context) {
     <label>价格（元）<input name="price" inputmode="decimal" required value="${esc(p.price)}" placeholder="0.00"></label></div>
     <label>商品描述<textarea name="description" rows="4" required placeholder="使用情况、配件和校内交接地点">${esc(p.description)}</textarea></label>
     <label>标签（选填）<input name="listing_tag" maxlength="50" value="${esc(p.listing_tag)}" placeholder="例如，附笔记"></label>
-    <label>图片链接（选填）<textarea name="image_urls" rows="3" placeholder="每行一个 http 或 https 地址，首张为封面">${esc((p.image_urls || []).join("\n"))}</textarea></label>`,
+    <label>图片链接（选填）<textarea name="image_urls" rows="3" placeholder="每行一个 http、https 地址或站内路径，首张为封面">${esc((p.image_urls || []).join("\n"))}</textarea></label>`,
     id ? "保存修改" : "确认发布",
     async (data) => {
       const amount = data.price.trim();
@@ -117,8 +174,8 @@ async function editor(context) {
       for (const src of images) {
         if (
           src.length > 1024 ||
-          !/^(https?:\/\/|\/(?!\/))/i.test(src) ||
-          !URL.canParse(src, location.origin)
+          !imagePath(src) ||
+          (!/^(https?:\/\/|\/)/i.test(src) && !p.image_urls?.includes(src))
         )
           throw Error("图片地址须为有效的 http、https 或站内路径，每条最多 1024 字符");
       }
@@ -131,6 +188,8 @@ async function editor(context) {
         image_urls: images,
       };
       if (!body.title || !body.description) throw Error("名称和描述不能为空");
+      if (new TextEncoder().encode(body.description).length > 65535)
+        throw Error("描述超过数据库容量，请适当缩短");
       await api(id ? "/api/products/" + id : "/api/products", {
         method: id ? "PATCH" : "POST",
         body,

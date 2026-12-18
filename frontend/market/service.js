@@ -9,7 +9,9 @@ export function safeReturn(raw) {
   if (
     url.origin !== location.origin ||
     url.pathname === location.pathname ||
-    !/^\/(index\.html|(market|trade)\/[a-z-]+\.html)?$/.test(url.pathname)
+    !/^\/(index\.html|market\/(mine|product|edit|favorites|verify)\.html|trade\/(checkout|order|orders|wallet|admin-recharge|admin-statistics)\.html)?$/.test(
+      url.pathname,
+    )
   )
     return "/";
   return url.pathname + url.search + url.hash;
@@ -35,17 +37,52 @@ export async function api(path, options) {
 export const here = location.pathname + location.search;
 export const gate = (page, target = here) =>
   "/market/" + page + ".html?return_to=" + encodeURIComponent(target);
+
+export function needsVerification(pathname) {
+  return ["/trade/checkout.html", "/trade/wallet.html"].includes(pathname);
+}
+
+// 仅接受无用户名密码的 HTTP(S) 图片或站内路径。编辑时也兼容已有相对路径。
+export function imagePath(value) {
+  if (typeof value !== "string" || !value.trim() || /[\\\x00-\x1f]/.test(value)) return "";
+  try {
+    const src = value.trim();
+    const url = new URL(src, location.origin);
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return "";
+    if (
+      !/^https?:\/\//i.test(src) &&
+      (url.origin !== location.origin || /^(\/{2}|[a-z][a-z0-9+.-]*:)/i.test(src))
+    )
+      return "";
+    return url.href;
+  } catch {
+    return "";
+  }
+}
+
+export function productId(value) {
+  if (!/^[1-9]\d*$/.test(String(value)) || !Number.isSafeInteger(Number(value))) {
+    throw Error("商品编号无效");
+  }
+  return Number(value);
+}
 export function tradeLink(page, id) {
   const query = new URLSearchParams();
   if (id) query.set("product_id", id);
   if (!mock) query.set("api_mode", "live");
   return "/trade/" + page + ".html" + (query.size ? "?" + query : "");
 }
-export function returnAfterAuth() {
+export function returnAfterAuth(user) {
   const url = new URL(back, location.origin);
+  if (!user.is_verified && needsVerification(url.pathname)) {
+    location.replace(gate("verify", back));
+    return;
+  }
+  if (!mock && url.pathname.startsWith("/trade/")) url.searchParams.set("api_mode", "live");
   // B 的未认证/访客预览是强制场景，完成演示后回到普通买家场景。
   if (
     mock &&
+    user.is_verified &&
     url.pathname.startsWith("/trade/") &&
     ["unverified", "guest"].includes(url.searchParams.get("scenario"))
   ) {

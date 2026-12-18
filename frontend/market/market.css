@@ -253,6 +253,18 @@ aside {
 .empty {
   text-align: center;
 }
+.notice {
+  margin-bottom: 16px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: #ffefd9;
+  color: #78451d;
+}
+.notice button,
+.notice a {
+  font-weight: 600;
+  text-decoration: underline;
+}
 .fields,
 .fields label {
   display: grid;

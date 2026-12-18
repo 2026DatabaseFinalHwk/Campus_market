@@ -59,28 +59,19 @@ async function hash(text) {
   return Array.from(new Uint8Array(buf)).join(".");
 }
 
-// 只在本地模拟模式读取 B 已公开的样例，用于跨页更新订单状态和评分。
-let trade;
+// 仅在本标签页已访问过交易页面时同步两件示例商品。独立预览不依赖交易模块。
 async function refreshTrade(db) {
-  if (trade === undefined) {
-    const res = await fetch("/trade/mock-api.js", { method: "HEAD" }).catch(() => null);
-    trade =
-      res?.ok && res.headers.get("content-type")?.includes("javascript")
-        ? await import("/trade/mock-api.js").catch(() => null)
-        : null;
+  if (sessionStorage.getItem("market-trade-preview") !== "1") return;
+  try {
+    const trade = await import("/trade/mock-api.js");
+    const fresh = await Promise.all([101, 105].map((id) => trade.getProduct("normal", id)));
+    for (const { product_id, status, star_rating, review_count } of fresh) {
+      const item = db.products.find((p) => p.product_id === product_id);
+      if (item) Object.assign(item, { status, star_rating, review_count });
+    }
+  } catch {
+    sessionStorage.removeItem("market-trade-preview");
   }
-  if (!trade) return;
-  await Promise.all(
-    [101, 105].map(async (id) => {
-      const product = db.products.find((p) => p.product_id === id);
-      const other = await trade.getProduct("normal", id);
-      Object.assign(product, {
-        status: other.status,
-        star_rating: other.star_rating,
-        review_count: other.review_count,
-      });
-    }),
-  );
 }
 
 export async function simulate(path, { method = "GET", query = {}, body = {} } = {}) {
@@ -134,7 +125,7 @@ export async function simulate(path, { method = "GET", query = {}, body = {} } =
   }
   if (path.startsWith("/api/verification/email/")) {
     requireUser();
-    if (!body.school_email.endsWith("@campus.example"))
+    if (!/^[^@\s]+@campus\.example$/.test(body.school_email) || body.school_email.length > 100)
       fail(400, "EMAIL", "模拟邮箱请使用 @campus.example");
     if (path.endsWith("/send")) {
       db.codes[user.user_id] = { email: body.school_email, expires: Date.now() + 300000 };
@@ -158,7 +149,7 @@ export async function simulate(path, { method = "GET", query = {}, body = {} } =
     });
     return save(publicUser(user));
   }
-  if (method === "GET") await refreshTrade(db);
+  if (method === "GET" && path !== "/api/me/products") await refreshTrade(db);
   const list = db.products;
   const id = Number(path.split("/").pop()) || body.product_id;
   const item = list.find((p) => p.product_id === id);
