@@ -9,13 +9,24 @@ function currentReturnPath() {
   return `${globalThis.location.pathname}${globalThis.location.search}${globalThis.location.hash}`;
 }
 
-/** 生成站内交易页地址；独立预览时自动带上当前模拟场景。 */
+function requestedApiMode() {
+  const value = new URLSearchParams(globalThis.location.search).get(
+    "api_mode",
+  );
+  return value === "mock" || value === "live" ? value : null;
+}
+
+/** 生成站内交易页地址；保留开发期的 api_mode 与独立预览时的模拟场景。 */
 export function tradeUrl(path, params = {}) {
   const url = new URL(path, globalThis.location.origin);
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && value !== null && value !== "") {
       url.searchParams.set(key, String(value));
     }
+  }
+  const apiMode = requestedApiMode();
+  if (apiMode) {
+    url.searchParams.set("api_mode", apiMode);
   }
   if (IS_MOCK) {
     url.searchParams.set("scenario", MOCK_SCENARIO);
