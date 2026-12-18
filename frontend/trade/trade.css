@@ -1389,6 +1389,10 @@ textarea {
   color: var(--success);
 }
 
+.form-message--warning {
+  color: var(--warning);
+}
+
 /* 弹窗 */
 .confirm-dialog {
   width: min(460px, calc(100vw - 32px));

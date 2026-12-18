@@ -49,6 +49,98 @@ const state = {
   requestSignature: null,
 };
 
+const PENDING_RECHARGE_PREFIX = "campus_market_pending_recharge_v1";
+const pendingMemory = new Map();
+const REQUEST_KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
+
+function pendingStorageKey(adminId) {
+  return `${PENDING_RECHARGE_PREFIX}:${IS_MOCK ? "mock" : "live"}:${adminId}`;
+}
+
+function clearPendingRequest(adminId) {
+  const key = pendingStorageKey(adminId);
+  pendingMemory.delete(key);
+  try {
+    globalThis.sessionStorage?.removeItem(key);
+  } catch {
+    // sessionStorage 不可用时至少清掉当前页的内存副本。
+  }
+}
+
+function savePendingRequest(adminId, request) {
+  const key = pendingStorageKey(adminId);
+  const value = JSON.stringify({
+    request_key: request.requestKey,
+    user_id: request.userId,
+    amount: request.amount,
+    remark: request.remark,
+  });
+  pendingMemory.set(key, value);
+  try {
+    globalThis.sessionStorage?.setItem(key, value);
+  } catch {
+    // 存储被禁用时仍保留当前页的内存副本，页面刷新后无法恢复。
+  }
+}
+
+function readPendingRequest(adminId) {
+  const key = pendingStorageKey(adminId);
+  let raw = pendingMemory.get(key) ?? null;
+  try {
+    const stored = globalThis.sessionStorage?.getItem(key);
+    if (stored !== null && stored !== undefined) {
+      raw = stored;
+    }
+  } catch {
+    // 使用内存副本。
+  }
+
+  if (!raw) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(raw);
+    const userId = parsePositiveInteger(String(parsed?.user_id ?? ""));
+    const amount = normalizeAmountInput(parsed?.amount);
+    const amountCents = amount === null ? null : amountToCents(amount);
+    const remark = typeof parsed?.remark === "string" ? parsed.remark : null;
+    const requestKey = parsed?.request_key;
+    if (
+      !userId ||
+      amount === null ||
+      amountCents === null ||
+      amountCents <= 0 ||
+      amountCents > 999999999999 ||
+      remark === null ||
+      remark.length > 255 ||
+      typeof requestKey !== "string" ||
+      !REQUEST_KEY_PATTERN.test(requestKey)
+    ) {
+      throw Error("invalid pending recharge");
+    }
+    return {
+      requestKey,
+      signature: JSON.stringify([userId, amount, remark]),
+      userId,
+      amount,
+      remark,
+    };
+  } catch {
+    clearPendingRequest(adminId);
+    return null;
+  }
+}
+
+function isPendingOutcomeUnknown(error) {
+  return (
+    error?.status === undefined ||
+    error?.status === null ||
+    error?.status === 0 ||
+    error?.status >= 500
+  );
+}
+
 function setView(view) {
   dom.loading.hidden = view !== "loading";
   dom.fatal.hidden = view !== "fatal";
@@ -85,9 +177,11 @@ function showDenied() {
   setView("denied");
 }
 
-function showFormMessage(message) {
+function showFormMessage(message, tone = "danger") {
   dom.formMessage.textContent = message;
   dom.formMessage.hidden = !message;
+  dom.formMessage.classList.toggle("form-message--warning", tone === "warning");
+  dom.formMessage.classList.toggle("form-message--success", tone === "success");
 }
 
 function hideResult() {
@@ -142,9 +236,31 @@ function showPageError(error) {
   });
 }
 
-function resetRequestIdentity() {
+function resetRequestIdentity({ clearStored = true } = {}) {
+  if (clearStored && state.me) {
+    clearPendingRequest(state.me.user_id);
+  }
   state.requestKey = null;
   state.requestSignature = null;
+}
+
+function restorePendingRequest() {
+  if (!state.me) {
+    return;
+  }
+  const pending = readPendingRequest(state.me.user_id);
+  if (!pending) {
+    return;
+  }
+  dom.userId.value = String(pending.userId);
+  dom.amount.value = pending.amount;
+  dom.remark.value = pending.remark;
+  state.requestKey = pending.requestKey;
+  state.requestSignature = pending.signature;
+  showFormMessage(
+    "已恢复上次未确认的充值请求。请核对收款人、金额和备注；再次提交会沿用原请求编号，不会重复到账。",
+    "warning",
+  );
 }
 
 function validateForm() {
@@ -196,6 +312,14 @@ async function handleSubmit(event) {
     state.requestSignature = signature;
   }
 
+  // 在发请求前保存，页面刷新或请求中断后可以恢复同一请求编号。
+  savePendingRequest(state.me.user_id, {
+    requestKey: state.requestKey,
+    userId: validated.userId,
+    amount: validated.amount,
+    remark: validated.remark,
+  });
+
   showFormMessage("");
   hideResult();
   state.busy = true;
@@ -219,14 +343,23 @@ async function handleSubmit(event) {
       dom.result.scrollIntoView({ block: "nearest" });
     });
   } catch (error) {
+    const outcomeUnknown = isPendingOutcomeUnknown(error);
+    if (!outcomeUnknown) {
+      // 明确的业务拒绝或鉴权失败没有产生充值，下一笔操作使用新的请求标识。
+      resetRequestIdentity();
+    }
     if (error?.status === 401) {
       showPageError(error);
       return;
     }
-    showFormMessage(
-      error?.message ||
-        "充值失败，请稍后重试。网络异常时再次提交会沿用同一请求标识。",
-    );
+    if (outcomeUnknown) {
+      showFormMessage(
+        `${error?.message || "充值失败，请稍后重试。"} 充值结果尚未确认；刷新或稍后重试会沿用同一请求编号。`,
+        "warning",
+      );
+    } else {
+      showFormMessage(error?.message || "充值失败，请稍后重试。");
+    }
   } finally {
     state.busy = false;
     dom.submit.disabled = false;
@@ -268,6 +401,7 @@ async function initialize() {
       dom.mockHint.hidden = false;
     }
     setView("view");
+    restorePendingRequest();
     dom.userId.focus();
   } catch (error) {
     showPageError(error);
