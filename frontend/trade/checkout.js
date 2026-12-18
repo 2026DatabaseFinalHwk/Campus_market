@@ -1,12 +1,17 @@
 import {
   IS_MOCK,
   MOCK_SCENARIO,
-  MOCK_SCENARIOS,
   createOrder,
   getMe,
   getProduct,
   getWallet,
 } from "./trade-api.js";
+import {
+  initMockToolbar,
+  renderTradeNav,
+  tradeUrl,
+  verifyUrl,
+} from "./trade-shell.js";
 import {
   amountToCents,
   formatAmount,
@@ -18,11 +23,7 @@ import {
   safeImageUrl,
 } from "./trade-utils.js";
 
-const VERIFY_PAGE_URL = "/market/verify.html";
-
 const dom = {
-  mockToolbar: document.getElementById("mock-toolbar"),
-  mockScenarioLinks: document.getElementById("mock-scenario-links"),
   loadingState: document.getElementById("loading-state"),
   fatalState: document.getElementById("fatal-state"),
   fatalTitle: document.getElementById("fatal-title"),
@@ -63,6 +64,8 @@ const dom = {
   successDealPrice: document.getElementById("success-deal-price"),
   successPaymentStatus: document.getElementById("success-payment-status"),
   successWalletNote: document.getElementById("success-wallet-note"),
+  successOrdersLink: document.getElementById("success-orders-link"),
+  successWalletLink: document.getElementById("success-wallet-link"),
 };
 
 const params = new URLSearchParams(globalThis.location.search);
@@ -116,32 +119,6 @@ function mockDemoLink() {
   url.searchParams.set("product_id", "101");
   url.searchParams.set("scenario", MOCK_SCENARIO);
   return url.pathname + url.search;
-}
-
-function renderMockToolbar() {
-  if (!IS_MOCK) {
-    return;
-  }
-
-  dom.mockToolbar.hidden = false;
-  dom.mockScenarioLinks.replaceChildren();
-
-  for (const scenario of MOCK_SCENARIOS) {
-    const link = document.createElement("a");
-    link.className = "mock-scenario";
-
-    const url = new URL(globalThis.location.href);
-    url.searchParams.set("product_id", String(productId ?? 101));
-    url.searchParams.set("scenario", scenario.id);
-    link.href = url.pathname + url.search;
-    link.textContent = scenario.label;
-
-    if (scenario.id === MOCK_SCENARIO) {
-      link.setAttribute("aria-current", "true");
-    }
-
-    dom.mockScenarioLinks.append(link);
-  }
 }
 
 function renderProduct(product) {
@@ -244,7 +221,7 @@ function showVerificationGate() {
   dom.walletBlock.hidden = true;
   dom.walletGateNote.hidden = false;
   dom.balanceWarning.hidden = true;
-  dom.verifyLink.href = VERIFY_PAGE_URL;
+  dom.verifyLink.href = verifyUrl();
   hideFeedback();
 }
 
@@ -267,6 +244,11 @@ function showOrderSuccess(order) {
   dom.successPaymentStatus.textContent = `${paymentStatusLabel(
     order.payment_status,
   )} · 等待交付`;
+
+  dom.successOrdersLink.href = tradeUrl("/trade/orders.html", {
+    side: "buyer",
+  });
+  dom.successWalletLink.href = tradeUrl("/trade/wallet.html");
 
   renderSuccessWalletNote();
 }
@@ -397,11 +379,13 @@ async function loadInitialData() {
   if (meResult.status === "rejected") {
     throw meResult.reason;
   }
+
+  state.me = meResult.value;
+  renderTradeNav({ me: state.me, activePage: "" });
+
   if (productResult.status === "rejected") {
     throw productResult.reason;
   }
-
-  state.me = meResult.value;
   state.product = productResult.value;
 
   renderProduct(state.product);
@@ -417,6 +401,7 @@ async function loadInitialData() {
   } catch (error) {
     if (isVerificationRequired(error)) {
       state.me.is_verified = false;
+      renderTradeNav({ me: state.me, activePage: "" });
       showVerificationGate();
       setView("checkout");
       return;
@@ -468,6 +453,7 @@ async function handlePlaceOrder() {
   } catch (error) {
     if (isVerificationRequired(error)) {
       state.me = { ...state.me, is_verified: false };
+      renderTradeNav({ me: state.me, activePage: "" });
       showVerificationGate();
       return;
     }
@@ -496,7 +482,7 @@ function init() {
     handlePlaceOrder();
   });
 
-  renderMockToolbar();
+  initMockToolbar();
 
   if (!productId) {
     showFatal({
@@ -514,6 +500,7 @@ function init() {
   loadInitialData().catch((error) => {
     if (isVerificationRequired(error)) {
       state.me = { ...state.me, is_verified: false };
+      renderTradeNav({ me: state.me, activePage: "" });
       showVerificationGate();
       setView("checkout");
       return;

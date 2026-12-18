@@ -1,20 +1,23 @@
 /**
  * 前端 B 的交易请求层。
  *
- * 当前独立阶段读取 frontend/mock/trade/ 下的模拟响应，不连接 Flask。
- * 后端 B 的接口就绪后，在这里切换为 shared/api.js 提供的 request()；
- * 页面只依赖导出的函数，不直接读取样例文件。
+ * 独立开发阶段使用 mock-api.js 中的本地模拟后端，数据保存在当前标签页的
+ * sessionStorage。正式联调时把 IS_MOCK 改为 false，再逐个函数接上
+ * shared/api.js 的 request()；页面只依赖这里导出的函数。
  */
+import * as mockApi from "./mock-api.js";
+import { ApiError } from "./api-error.js";
 
-const MOCK_DATA_ROOT = new URL("../mock/trade/", import.meta.url);
+export { ApiError };
 
-/** 联调时改为 false，并在各函数中接上真实请求。 */
 export const IS_MOCK = true;
 
 export const MOCK_SCENARIOS = Object.freeze([
-  { id: "normal", label: "正常下单" },
+  { id: "normal", label: "正常买家" },
   { id: "unverified", label: "未认证" },
   { id: "insufficient", label: "余额不足" },
+  { id: "admin", label: "管理员" },
+  { id: "guest", label: "未登录" },
 ]);
 
 const scenarioIds = new Set(MOCK_SCENARIOS.map((scenario) => scenario.id));
@@ -27,192 +30,101 @@ export const MOCK_SCENARIO = scenarioIds.has(requestedScenario)
   ? requestedScenario
   : "normal";
 
-export class ApiError extends Error {
-  constructor(status, code, message) {
-    super(message || "请求失败");
-    this.name = "ApiError";
-    this.status = status;
-    this.code = code || "REQUEST_FAILED";
-  }
-}
-
-function pause(milliseconds = 120) {
-  return new Promise((resolve) => {
-    setTimeout(resolve, milliseconds);
-  });
-}
-
-async function readMockJson(fileName) {
-  let response;
-  try {
-    response = await fetch(new URL(fileName, MOCK_DATA_ROOT), {
-      cache: "no-store",
-    });
-  } catch {
-    throw new ApiError(
-      0,
-      "NETWORK_ERROR",
-      "无法读取模拟数据，请确认已通过本地 HTTP 服务打开页面",
-    );
-  }
-
-  if (!response.ok) {
-    throw new ApiError(
-      500,
-      "MOCK_DATA_MISSING",
-      `模拟数据文件不可用：${fileName}`,
-    );
-  }
-
-  return response.json();
-}
-
-async function rejectWithMockError(fileName, status) {
-  const body = await readMockJson(fileName);
-  throw new ApiError(status, body.code, body.message);
-}
-
-const MOCK_PRODUCT_ID = 101;
-
-const mockState = {
-  order: null,
-  productStatus: "on_sale",
-};
-
-async function mockGetMe() {
-  if (MOCK_SCENARIO === "unverified") {
-    return readMockJson("me.unverified.json");
-  }
-  return readMockJson("me.verified.json");
-}
-
-async function mockGetProduct(productId) {
-  if (productId !== MOCK_PRODUCT_ID) {
-    await rejectWithMockError("error.product-not-found.json", 404);
-  }
-  const product = await readMockJson("product.101.json");
-  return { ...product, status: mockState.productStatus };
-}
-
-async function mockGetWallet() {
-  if (MOCK_SCENARIO === "unverified") {
-    await rejectWithMockError(
-      "error.student-verification-required.json",
-      403,
-    );
-  }
-
-  if (MOCK_SCENARIO === "insufficient") {
-    return readMockJson("wallet.20-0.json");
-  }
-
-  if (mockState.order) {
-    return readMockJson("wallet.70-30.json");
-  }
-  return readMockJson("wallet.100-0.json");
-}
-
-async function mockCreateOrder(payload) {
-  const productId = payload?.product_id;
-  const expectedPrice = payload?.expected_price;
-  const requestKey = payload?.request_key;
-
-  if (!Number.isSafeInteger(productId) || productId <= 0) {
-    throw new ApiError(400, "INVALID_PRODUCT_ID", "商品编号不正确");
-  }
-  if (typeof expectedPrice !== "string" || expectedPrice === "") {
-    throw new ApiError(400, "INVALID_PRICE", "缺少确认价格");
-  }
-  if (
-    typeof requestKey !== "string" ||
-    !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/.test(requestKey)
-  ) {
-    throw new ApiError(400, "INVALID_REQUEST_KEY", "请求标识格式不正确");
-  }
-
-  if (MOCK_SCENARIO === "unverified") {
-    await rejectWithMockError(
-      "error.student-verification-required.json",
-      403,
-    );
-  }
-
-  const product = await mockGetProduct(productId);
-
-  // 同一请求标识、相同参数重试时返回原结果，不重复冻结。
-  if (mockState.order?.requestKey === requestKey) {
-    if (
-      mockState.order.productId === productId &&
-      mockState.order.expectedPrice === expectedPrice
-    ) {
-      return { ...mockState.order.result };
-    }
-    throw new ApiError(
-      409,
-      "REQUEST_KEY_CONFLICT",
-      "该请求标识已用于其他购买参数",
-    );
-  }
-
-  if (mockState.order) {
-    throw new ApiError(409, "PRODUCT_NOT_AVAILABLE", "商品已不可购买");
-  }
-
-  if (product.status !== "on_sale") {
-    throw new ApiError(409, "PRODUCT_NOT_AVAILABLE", "商品当前不在售");
-  }
-
-  if (product.price !== expectedPrice) {
-    throw new ApiError(409, "PRICE_CHANGED", "商品价格已变化，请刷新后重新确认");
-  }
-
-  if (MOCK_SCENARIO === "insufficient") {
-    await rejectWithMockError("error.insufficient-balance.json", 409);
-  }
-
-  const result = await readMockJson("order.201.json");
-  mockState.order = {
-    requestKey,
-    productId,
-    expectedPrice,
-    result,
-  };
-  mockState.productStatus = "reserved";
-  return { ...result };
+function notConnected(endpoint) {
+  throw new ApiError(
+    501,
+    "NOT_CONNECTED",
+    `尚未接入 ${endpoint}，目前只提供模拟数据`,
+  );
 }
 
 export async function getMe() {
-  await pause();
-  if (!IS_MOCK) {
-    throw new ApiError(501, "NOT_IMPLEMENTED", "尚未接入 GET /api/me");
+  if (IS_MOCK) {
+    return mockApi.getMe(MOCK_SCENARIO);
   }
-  return mockGetMe();
+  notConnected("GET /api/me");
 }
 
 export async function getProduct(productId) {
-  await pause();
-  if (!IS_MOCK) {
-    throw new ApiError(
-      501,
-      "NOT_IMPLEMENTED",
-      `尚未接入 GET /api/products/${productId}`,
-    );
+  if (IS_MOCK) {
+    return mockApi.getProduct(MOCK_SCENARIO, productId);
   }
-  return mockGetProduct(productId);
-}
-
-export async function getWallet() {
-  await pause();
-  if (!IS_MOCK) {
-    throw new ApiError(501, "NOT_IMPLEMENTED", "尚未接入 GET /api/wallet");
-  }
-  return mockGetWallet();
+  notConnected(`GET /api/products/${productId}`);
 }
 
 export async function createOrder(payload) {
-  await pause();
-  if (!IS_MOCK) {
-    throw new ApiError(501, "NOT_IMPLEMENTED", "尚未接入 POST /api/orders");
+  if (IS_MOCK) {
+    return mockApi.createOrder(MOCK_SCENARIO, payload);
   }
-  return mockCreateOrder(payload);
+  notConnected("POST /api/orders");
+}
+
+export async function getOrders(options = {}) {
+  if (IS_MOCK) {
+    return mockApi.getOrders(MOCK_SCENARIO, options);
+  }
+  notConnected("GET /api/orders");
+}
+
+export async function getOrder(orderId) {
+  if (IS_MOCK) {
+    return mockApi.getOrder(MOCK_SCENARIO, orderId);
+  }
+  notConnected(`GET /api/orders/${orderId}`);
+}
+
+export async function completeOrder(orderId) {
+  if (IS_MOCK) {
+    return mockApi.completeOrder(MOCK_SCENARIO, orderId);
+  }
+  notConnected(`POST /api/orders/${orderId}/complete`);
+}
+
+export async function cancelOrder(orderId) {
+  if (IS_MOCK) {
+    return mockApi.cancelOrder(MOCK_SCENARIO, orderId);
+  }
+  notConnected(`POST /api/orders/${orderId}/cancel`);
+}
+
+export async function createReview(payload) {
+  if (IS_MOCK) {
+    return mockApi.createReview(MOCK_SCENARIO, payload);
+  }
+  notConnected("POST /api/reviews");
+}
+
+export async function getWallet() {
+  if (IS_MOCK) {
+    return mockApi.getWallet(MOCK_SCENARIO);
+  }
+  notConnected("GET /api/wallet");
+}
+
+export async function getWalletTransactions(options = {}) {
+  if (IS_MOCK) {
+    return mockApi.getWalletTransactions(MOCK_SCENARIO, options);
+  }
+  notConnected("GET /api/wallet/transactions");
+}
+
+export async function adminRecharge(payload) {
+  if (IS_MOCK) {
+    return mockApi.adminRecharge(MOCK_SCENARIO, payload);
+  }
+  notConnected("POST /api/admin/recharge");
+}
+
+export async function getAdminStatistics(options = {}) {
+  if (IS_MOCK) {
+    return mockApi.getAdminStatistics(MOCK_SCENARIO, options);
+  }
+  notConnected("GET /api/admin/statistics");
+}
+
+/** 清空本地模拟数据。仅在独立预览时可用，生产请求层不实现该入口。 */
+export function resetMockData() {
+  if (IS_MOCK) {
+    mockApi.resetMockData();
+  }
 }

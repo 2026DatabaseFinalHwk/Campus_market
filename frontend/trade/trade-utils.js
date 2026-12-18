@@ -22,6 +22,14 @@ const PAYMENT_STATUS_LABELS = Object.freeze({
   refunded: "已退款",
 });
 
+const TRANSACTION_KIND_LABELS = Object.freeze({
+  top_up: "管理员充值",
+  hold: "下单冻结",
+  settle_in: "卖家到账",
+  settle_out: "确认收货",
+  refund: "取消解冻",
+});
+
 /** 将接口返回的金额字符串格式化为带千分位的两位小数展示。 */
 export function formatAmount(value) {
   if (value === null || value === undefined || value === "") {
@@ -48,11 +56,59 @@ export function formatAmount(value) {
  */
 export function amountToCents(value) {
   const text = String(value ?? "").trim();
+  const match = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(text);
+  if (!match) {
+    return null;
+  }
+  const cents =
+    Number(match[2]) * 100 + Number((match[3] ?? "").padEnd(2, "0"));
+  return match[1] ? -cents : cents;
+}
+
+/** 给正数金额补上“+”，用于流水变化量的展示。 */
+export function formatSignedAmount(value) {
+  if (value === null || value === undefined || value === "") {
+    return "—";
+  }
+  const text = String(value).trim();
+  const cents = amountToCents(text);
+  if (cents === null) {
+    return text;
+  }
+  if (cents === 0) {
+    return formatAmount(text);
+  }
+  if (cents > 0) {
+    return `+${formatAmount(text.replace(/^\+/, ""))}`;
+  }
+  return formatAmount(text);
+}
+
+/** 把管理员输入的金额规范为接口要求的两位小数字符串；非法输入返回 null。 */
+export function normalizeAmountInput(value) {
+  const text = String(value ?? "").trim();
   const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(text);
   if (!match) {
     return null;
   }
-  return Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
+  const integerPart = match[1].replace(/^0+(?=\d)/, "");
+  const fractionPart = (match[2] ?? "").padEnd(2, "0");
+  return `${integerPart}.${fractionPart}`;
+}
+
+/** 按浏览器本地时区显示接口返回的 ISO 时间。 */
+export function formatDateTime(value) {
+  if (!value) {
+    return "—";
+  }
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return String(value);
+  }
+  const pad = (part) => String(part).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(
+    date.getDate(),
+  )} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 /** 解析路径中的正整数编号。非法值返回 null。 */
@@ -103,6 +159,10 @@ export function orderStatusLabel(status) {
 
 export function paymentStatusLabel(status) {
   return PAYMENT_STATUS_LABELS[status] ?? status ?? "状态未知";
+}
+
+export function transactionKindLabel(kind) {
+  return TRANSACTION_KIND_LABELS[kind] ?? kind ?? "余额变动";
 }
 
 export function formatSellerRating(rating, reviewCount) {

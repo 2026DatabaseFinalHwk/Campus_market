@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>订单详情 · Campus_market</title>
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./trade.css" />
+    <link rel="stylesheet" href="./orders.css" />
+    <script type="module" src="./order.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">跳到主要内容</a>
+
+    <header class="site-header">
+      <div class="site-header__inner">
+        <a class="brand" href="/" aria-label="Campus_market 校园二手集市首页">
+          <span class="brand__mark" aria-hidden="true">CM</span>
+          <span class="brand__text">
+            <span class="brand__name">Campus_market</span>
+            <span class="brand__sub">校园二手集市</span>
+          </span>
+        </a>
+        <nav class="header-nav" aria-label="快捷导航">
+          <a href="/">返回集市</a>
+          <span class="header-chip">交易中心</span>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main-content" class="page-shell">
+      <section
+        id="mock-toolbar"
+        class="mock-toolbar"
+        aria-label="模拟数据场景"
+        hidden
+      ></section>
+
+      <div class="page-heading">
+        <p class="eyebrow">交易中心 · 订单详情</p>
+        <h1>订单详情</h1>
+        <p class="page-lead">
+          核对订单快照与状态。待交付订单可在这里确认收货或取消，完成后可以评价。
+        </p>
+      </div>
+
+      <nav
+        id="trade-nav"
+        class="trade-tabs"
+        aria-label="交易中心导航"
+        hidden
+      ></nav>
+
+      <section
+        id="order-loading"
+        class="state-panel page-content"
+        aria-live="polite"
+      >
+        <span class="loading-spinner" aria-hidden="true"></span>
+        <p>正在读取订单…</p>
+      </section>
+
+      <section
+        id="order-fatal"
+        class="state-panel state-panel--fatal page-content"
+        role="alert"
+        hidden
+      >
+        <p class="eyebrow">订单暂时不可用</p>
+        <h2 id="order-fatal-title"></h2>
+        <p id="order-fatal-message" class="state-panel__message"></p>
+        <div class="state-panel__actions">
+          <a
+            id="order-fatal-primary"
+            class="button button--primary"
+            href="/"
+          >返回集市</a>
+          <a
+            id="order-fatal-secondary"
+            class="button button--ghost"
+            href="/"
+            hidden
+          ></a>
+          <button
+            id="order-fatal-retry"
+            class="button button--ghost"
+            type="button"
+            hidden
+          >重新加载</button>
+        </div>
+      </section>
+
+      <div id="order-view" class="order-detail-grid page-content" hidden>
+        <div class="section-stack">
+          <article class="card order-summary-card" aria-labelledby="order-product-title">
+            <header class="order-summary-head">
+              <div>
+                <p class="eyebrow">
+                  订单 #<span id="order-id"></span>
+                </p>
+                <div class="order-summary-title-row">
+                  <h2 id="order-product-title"></h2>
+                  <span id="order-tag" class="tag" hidden></span>
+                </div>
+              </div>
+              <span id="order-status-pill" class="status-pill"></span>
+            </header>
+
+            <div class="order-price-row">
+              <div>
+                <span class="order-price-label">成交价</span>
+                <p id="order-price" class="order-price"></p>
+              </div>
+              <div class="order-payment-state">
+                <span class="order-price-label">支付状态</span>
+                <span id="order-payment-pill" class="status-pill"></span>
+              </div>
+            </div>
+
+            <dl class="order-meta-grid">
+              <div class="order-meta-item">
+                <dt>我的角色</dt>
+                <dd id="order-role"></dd>
+              </div>
+              <div class="order-meta-item">
+                <dt>交易对方</dt>
+                <dd id="order-counterpart"></dd>
+              </div>
+              <div class="order-meta-item">
+                <dt>下单时间</dt>
+                <dd id="order-created"></dd>
+              </div>
+              <div class="order-meta-item">
+                <dt>完成 / 取消时间</dt>
+                <dd id="order-terminal"></dd>
+              </div>
+              <div class="order-meta-item">
+                <dt>商品编号</dt>
+                <dd id="order-product-id"></dd>
+              </div>
+              <div class="order-meta-item">
+                <dt>买家</dt>
+                <dd id="order-buyer"></dd>
+              </div>
+              <div class="order-meta-item">
+                <dt>卖家</dt>
+                <dd id="order-seller"></dd>
+              </div>
+              <div class="order-meta-item">
+                <dt>支付说明</dt>
+                <dd id="order-payment-note"></dd>
+              </div>
+            </dl>
+
+            <p class="order-snapshot-note">
+              以上标题、标签和成交价均为下单时的快照，不随商品后续修改而变化。
+            </p>
+          </article>
+
+          <section
+            id="review-section"
+            class="card order-section"
+            aria-live="polite"
+            hidden
+          >
+            <div id="review-body"></div>
+          </section>
+        </div>
+
+        <aside class="section-stack">
+          <section class="card order-action-card" aria-labelledby="order-action-title">
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">下一步</p>
+                <h2 id="order-action-title"></h2>
+              </div>
+            </div>
+            <p id="order-action-text" class="order-action-text"></p>
+            <div id="order-action-buttons" class="order-action-buttons"></div>
+
+            <div
+              id="order-flash"
+              class="inline-alert"
+              role="status"
+              aria-live="polite"
+              hidden
+            >
+              <strong id="order-flash-title"></strong>
+              <p id="order-flash-message"></p>
+            </div>
+          </section>
+
+          <section class="card order-wallet-card" aria-labelledby="order-wallet-title">
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">资金</p>
+                <h2 id="order-wallet-title">我的钱包</h2>
+              </div>
+              <a id="order-wallet-link" class="order-wallet-link" href="./wallet.html">
+                钱包明细
+              </a>
+            </div>
+
+            <div id="order-wallet-block" class="wallet-block">
+              <div class="wallet-head">
+                <span>可用 / 冻结</span>
+              </div>
+              <div class="wallet-grid">
+                <div class="wallet-stat">
+                  <span>可用余额</span>
+                  <strong id="order-wallet-available">—</strong>
+                </div>
+                <div class="wallet-stat">
+                  <span>冻结余额</span>
+                  <strong id="order-wallet-frozen">—</strong>
+                </div>
+              </div>
+            </div>
+
+            <p id="order-wallet-note" class="wallet-gate-note" hidden>
+              完成校园邮箱认证后可查看钱包余额。
+            </p>
+            <p id="order-wallet-error" class="form-message" hidden></p>
+          </section>
+        </aside>
+      </div>
+    </main>
+
+    <dialog
+      id="confirm-dialog"
+      class="confirm-dialog"
+      aria-labelledby="confirm-dialog-title"
+      aria-describedby="confirm-dialog-message"
+    >
+      <div class="confirm-dialog__panel">
+        <p class="eyebrow" id="confirm-dialog-eyebrow">请确认</p>
+        <h2 id="confirm-dialog-title"></h2>
+        <p id="confirm-dialog-message"></p>
+        <div class="confirm-dialog__actions">
+          <button
+            id="confirm-dialog-cancel"
+            class="button button--ghost"
+            type="button"
+          >再想想</button>
+          <button
+            id="confirm-dialog-ok"
+            class="button button--primary"
+            type="button"
+          >确认</button>
+        </div>
+      </div>
+    </dialog>
+
+    <footer class="site-footer">
+      数据库课程项目 · 只是模拟余额，不涉及真实充值、提现或第三方支付。
+    </footer>
+  </body>
+</html>

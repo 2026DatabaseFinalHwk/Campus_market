@@ -33,19 +33,7 @@
         class="mock-toolbar"
         aria-label="模拟数据场景"
         hidden
-      >
-        <div class="mock-toolbar__main">
-          <span class="mock-badge">模拟数据</span>
-          <span class="mock-toolbar__text">
-            当前为独立预览，未连接 Flask；切换场景可检查结算页状态。
-          </span>
-        </div>
-        <nav
-          id="mock-scenario-links"
-          class="mock-scenarios"
-          aria-label="结算页模拟场景"
-        ></nav>
-      </section>
+      ></section>
 
       <div class="page-heading">
         <p class="eyebrow">交易流程 · 第一步</p>
@@ -54,6 +42,13 @@
           核对商品与金额，确认后系统会冻结相应余额，等待线下交付。
         </p>
       </div>
+
+      <nav
+        id="trade-nav"
+        class="trade-tabs"
+        aria-label="交易中心导航"
+        hidden
+      ></nav>
 
       <section id="loading-state" class="state-panel" aria-live="polite">
         <span class="loading-spinner" aria-hidden="true"></span>
@@ -253,6 +248,19 @@
               </dl>
 
               <p id="success-wallet-note" class="success-wallet-note"></p>
+
+              <div class="success-actions">
+                <a
+                  id="success-orders-link"
+                  class="button button--primary button--block"
+                  href="./orders.html?side=buyer"
+                >查看我的订单</a>
+                <a
+                  id="success-wallet-link"
+                  class="text-link"
+                  href="./wallet.html"
+                >查看钱包余额</a>
+              </div>
             </div>
           </section>
 
