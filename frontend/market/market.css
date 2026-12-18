@@ -36,8 +36,19 @@ h3 {
   font-weight: 850;
   letter-spacing: -2px;
 }
-.hero h1 span {
-  color: #e37138;
+.school-info {
+  display: flex;
+  gap: 8px 20px;
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 0 12px 24px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.school-info a {
+  color: var(--green);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .hero p {
   color: #476755;
@@ -183,6 +194,40 @@ aside {
 }
 .caption {
   padding: 14px 18px 16px;
+}
+.card-title,
+.campus,
+.location {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.card-title {
+  justify-content: space-between;
+}
+.campus {
+  white-space: nowrap;
+  font-size: 12px;
+  color: #4e6a5e;
+  gap: 2px;
+}
+.campus svg {
+  width: 14px;
+  height: 14px;
+}
+.location {
+  margin-top: 18px;
+  font-size: 14px;
+  color: var(--green);
+  flex-wrap: wrap;
+}
+.location span {
+  color: var(--muted);
+}
+.pickup small {
+  display: block;
+  margin-top: 6px;
+  font-size: 13px;
 }
 .caption .row {
   margin-top: 8px;
@@ -406,16 +451,16 @@ output:empty {
   }
   .hero {
     padding: 20px 16px 16px;
-    background-size: 82% auto;
-    background-position: right bottom 30px;
+    background-size: min(90%, 350px) auto;
+    background-position: right bottom 39px;
     border-radius: 18px;
   }
   .hero h1 {
-    font-size: 27px;
+    font-size: clamp(23px, 6.9vw, 29px);
   }
   .hero p {
     font-size: 13px;
-    margin: 2px 0 68px;
+    margin: 2px 0 clamp(86px, 35.75vw - 28px, 122px);
   }
   .search {
     width: 100%;
@@ -446,6 +491,12 @@ output:empty {
   }
   .caption {
     padding: 10px 11px;
+  }
+  .card-title {
+    display: block;
+  }
+  .campus {
+    margin-top: 4px;
   }
   .caption .row {
     gap: 6px;

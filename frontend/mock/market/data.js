@@ -1,4 +1,5 @@
 import { ApiError } from "../../shared/api.js";
+import { withCampus } from "../../market/campuses.js";
 
 const categories = ["教材书籍", "数码产品", "生活用品", "文体用品", "其他"].map(
   (category_name, i) => ({ category_id: i + 1, category_name }),
@@ -14,6 +15,17 @@ const samples = [
   [111, 3, "陶瓷马克杯", 12, "全新", "奶油白釉面，容量约 350 ml。", "mug"],
 ];
 const key = "cm-market-1";
+// 仅给内置虚构商品分配示例地点，已有卖家商品不补填。
+const sampleCampuses = {
+  101: "东校园",
+  106: "深圳校区",
+  107: "南校园",
+  108: "珠海校区",
+  109: "北校园",
+  105: "南校园",
+  110: "东校园",
+  111: "深圳校区",
+};
 function initial() {
   return {
     users: [
@@ -36,7 +48,7 @@ function initial() {
         title,
         price: price.toFixed(2),
         listing_tag,
-        description,
+        description: withCampus(description, sampleCampuses[product_id]),
         image_urls: [],
         art,
         status: "on_sale",

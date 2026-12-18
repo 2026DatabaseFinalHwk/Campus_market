@@ -76,15 +76,8 @@ button:disabled {
   font-size: 21px;
   letter-spacing: -0.6px;
 }
-.cm-brand b {
-  background: var(--green);
-  color: #fff;
-  border-radius: 13px;
-  font: bold italic 19px/41px Arial;
-  letter-spacing: -2px;
-  width: 43px;
-  text-align: center;
-  padding-right: 3px;
+.cm-brand img {
+  width: 42px;
   margin-right: 4px;
 }
 .cm-user {
@@ -156,9 +149,7 @@ button:disabled {
   .cm-brand {
     font-size: 17px;
   }
-  .cm-brand b {
-    font-size: 16px;
-    line-height: 34px;
+  .cm-brand img {
     width: 34px;
   }
   .cm-inner nav {

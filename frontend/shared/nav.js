@@ -10,6 +10,7 @@ const icons = {
   heart:
     '<path d="M20.5 5.5c-2.4-2.4-6-2-8.5.9-2.5-2.9-6.1-3.3-8.5-.9C-2 11 8 18 12 21c4-3 14-10 8.5-15.5Z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  pin: '<path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.7"/>',
   user: '<circle cx="12" cy="7" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   bag: '<path d="M4 7h16l1 14H3zM8 9V6a4 4 0 0 1 8 0v3"/>',
   arrow: '<path d="M4 12h16m-6-6 6 6-6 6"/>',
@@ -35,7 +36,7 @@ export function renderNav(container, { user, login, orders, mock = false }) {
     "</a>";
   container.innerHTML =
     '<div class="cm-inner">' +
-    '<a class="cm-brand" href="/"><b>CM</b>校园集市</a>' +
+    '<a class="cm-brand" href="/"><img src="/market/assets/logo.svg" alt="">中大集市</a>' +
     '<nav aria-label="主导航"><a href="/" ' +
     (active === "/" ? 'aria-current="page"' : "") +
     ">逛集市</a>" +

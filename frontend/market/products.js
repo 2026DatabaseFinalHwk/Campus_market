@@ -1,4 +1,5 @@
 import { esc, icon } from "../shared/nav.js";
+import { campuses, readCampus } from "./campuses.js";
 import {
   api,
   gate,
@@ -45,10 +46,12 @@ function actions(p) {
 function card(p, page, user) {
   const id = productId(p.product_id);
   const mine = page === "mine";
+  const { campus } = readCampus(p.description);
   return `<article class="card">
     <a href="${url(id)}">
       <div class="cover">${photo(p, p.image_url || p.image_urls?.[0])}</div>
-      <div class="caption"><h3>${esc(p.title)}</h3>
+      <div class="caption"><div class="card-title"><h3>${esc(p.title)}</h3>
+      ${campus ? `<span class="campus">${icon("pin")}${campus}</span>` : ""}</div>
       <div class="row">${price(p)}${p.listing_tag ? `<small class="tag">${esc(p.listing_tag)}</small>` : ""}
       ${mine || p.status !== "on_sale" ? `<small>${esc(statusLabel[p.status])}</small>` : ""}</div></div>
     </a>${mine ? actions(p) : favorite(id, page === "favorites" || (user ? p.is_favorite : false))}</article>`;
@@ -96,8 +99,8 @@ async function categories() {
   return Array.isArray(data) ? data : data.items;
 }
 function hero(q, category) {
-  return `<section class="hero"><h1>校园好物，接着用<span>。</span></h1>
-    <p>在校园里，给闲置找个新主人。</p>
+  return `<section class="hero"><h1>中山大学校园二手集市</h1>
+    <p>广州、深圳、珠海，三校区五校园共享闲置。</p>
     <form class="search" action="/" role="search">${icon("search")}
       ${category ? `<input type="hidden" name="category_id" value="${esc(category)}">` : ""}
       <input name="q" type="search" aria-label="搜索商品" maxlength="120" value="${esc(q)}" placeholder="搜索教材、耳机、台灯…">
@@ -183,13 +186,16 @@ async function detail({ app, user }) {
     p.star_rating == null || !Number(p.review_count)
       ? "暂无评价"
       : `★ ${Number(p.star_rating).toFixed(1)} 分 · ${Number(p.review_count)} 条评价`;
-  document.title = p.title + " · 校园集市";
+  const { campus, description } = readCampus(p.description);
+  document.title = p.title + " · 中山大学校园二手集市";
   app.innerHTML = `<a class="crumb" href="/">← 返回集市</a>
     <article class="panel product"><div><div class="cover">${photo(p, images[0])}</div>
     ${images.length > 1 ? `<div class="thumbs">${images.map((src, i) => `<button aria-label="第 ${i + 1} 张图片">${photo(p, src)}</button>`).join("")}</div>` : ""}</div>
     <div><div class="row"><small class="tag">${esc(statusLabel[p.status])}</small>商品 #${Number(id)}</div>
     <h1>${esc(p.title)}</h1>${price(p)} ${p.listing_tag ? `<span class="tag">${esc(p.listing_tag)}</span>` : ""}
-    <p class="description">${esc(p.description || "卖家还没有填写描述。")}</p>
+    <div class="location">${icon("pin")}<strong>${campus || "交易校区待确认"}</strong>
+    ${campus ? `<span>${campuses.get(campus)}</span>` : ""}</div>
+    <p class="description">${esc(description || "卖家还没有填写描述。")}</p>
     <p class="seller">校园卖家 #${Number(p.seller_id)}　${rating}</p>
     <div class="row">${own ? actions(p) : p.status === "on_sale" ? `<a class="btn" data-trade="${Number(id)}" href="${tradeLink("checkout", id)}">去结算 ${icon("arrow")}</a>` : "当前无法购买"}
     ${favorite(id, user ? p.is_favorite : false)}</div>

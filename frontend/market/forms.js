@@ -9,6 +9,7 @@ import {
   imagePath,
 } from "./service.js";
 import { categories } from "./products.js";
+import { campuses, readCampus, withCampus } from "./campuses.js";
 export { auth, verify, editor };
 
 function mount({ app, run }, title, content, label, submit, wide = false) {
@@ -63,7 +64,7 @@ function auth(context, register = false, username = "") {
   if (context.user) return returnAfterAuth(context.user);
   const form = mount(
     context,
-    register ? "注册校园集市" : "登录校园集市",
+    register ? "注册中大集市" : "登录中大集市",
     `
     ${mock ? "<aside>本地演示，请使用虚构信息。<br>体验账号 buyer，密码 demo</aside>" : ""}
     <label>用户名<input name="username" value="${esc(username)}" autocomplete="username" maxlength="50" required></label>
@@ -104,7 +105,7 @@ function verify(context) {
     context,
     "校园邮箱认证",
     `
-    <aside>${mock ? "模拟模式不会发送邮件。请填入如 lin@campus.example 的虚构地址，获取后输入 123456。" : "请使用学校分配的邮箱收取验证码。"}</aside>
+    <aside>${mock ? "模拟模式不会发送邮件。请填入如 lin@campus.example 的虚构地址，获取后输入 123456。" : "中山大学在读学生邮箱格式为 NetID@mail2.sysu.edu.cn。请使用本人的校园邮箱收取验证码。"}</aside>
     <label>校园邮箱<input type="email" name="school_email" required maxlength="100"></label>
     <label>验证码<span class="row"><input name="code" autocomplete="one-time-code" required><button type="button" class="btn light">获取验证码</button></span></label>`,
     "确认认证",
@@ -151,7 +152,8 @@ async function editor(context) {
       !["on_sale", "offline"].includes(p.status))
   )
     throw Error("只能编辑自己在售或已下架的商品");
-  mount(
+  const { campus, description } = readCampus(p.description);
+  const form = mount(
     context,
     id ? "编辑商品" : "发布闲置",
     `
@@ -159,7 +161,14 @@ async function editor(context) {
     <div class="pair"><label>分类<select name="category_id" required><option value="">选择分类</option>
       ${groups.map((g) => `<option value="${Number(g.category_id)}" ${g.category_id == p.category_id ? "selected" : ""}>${esc(g.category_name)}</option>`).join("")}</select></label>
     <label>价格（元）<input name="price" inputmode="decimal" required value="${esc(p.price)}" placeholder="0.00"></label></div>
-    <label>商品描述<textarea name="description" rows="4" required placeholder="使用情况、配件和校内交接地点">${esc(p.description)}</textarea></label>
+    <div class="pickup">
+      <label>交易地点<select name="campus" required aria-describedby="campus-info">
+        <option value="" disabled ${campus ? "" : "selected"}>请选择交易校区</option>
+        ${[...campuses.keys()].map((name) => `<option value="${name}" ${campus === name ? "selected" : ""}>${name}</option>`).join("")}
+      </select></label>
+      <small id="campus-info" class="sub" role="status"></small>
+    </div>
+    <label>商品描述<textarea name="description" rows="4" required placeholder="使用情况、配件和校内公共交接点，请勿填写宿舍门牌或电话">${esc(description)}</textarea></label>
     <label>标签（选填）<input name="listing_tag" maxlength="50" value="${esc(p.listing_tag)}" placeholder="例如，附笔记"></label>
     <label>图片链接（选填）<textarea name="image_urls" rows="3" placeholder="每行一个 http、https 地址或站内路径，首张为封面">${esc((p.image_urls || []).join("\n"))}</textarea></label>`,
     id ? "保存修改" : "确认发布",
@@ -181,7 +190,7 @@ async function editor(context) {
       }
       const body = {
         title: data.title.trim(),
-        description: data.description.trim(),
+        description: withCampus(data.description, data.campus),
         category_id: Number(data.category_id),
         price: Number(amount).toFixed(2),
         listing_tag: data.listing_tag.trim() || null,
@@ -198,4 +207,13 @@ async function editor(context) {
     },
     true,
   );
+  const select = form.elements.campus;
+  function showDistrict() {
+    const district = campuses.get(select.value);
+    form.querySelector("#campus-info").textContent = district
+      ? district + " · 请约在校内公共区域面交"
+      : "南、北、东校园均属广州校区，请选实际面交地点。";
+  }
+  select.addEventListener("change", showDistrict);
+  showDistrict();
 }
