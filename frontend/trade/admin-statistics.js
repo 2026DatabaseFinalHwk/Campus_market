@@ -6,6 +6,7 @@ import {
   initMockToolbar,
   renderTradeNav,
   tradeUrl,
+  verifyUrl,
 } from "./trade-shell.js";
 import { formatAmount } from "./trade-utils.js";
 
@@ -423,7 +424,22 @@ async function loadStatistics({ initial = false } = {}) {
       return;
     }
     if (error?.code === "STUDENT_VERIFICATION_REQUIRED") {
-      showFilterError("当前账号尚未完成校园邮箱认证，暂时无法查看统计。");
+      if (initial) {
+        showFatal({
+          title: "需要完成校园认证",
+          message:
+            error.message || "完成校园邮箱认证后才能查看交易统计。",
+          primaryHref: verifyUrl(),
+          primaryLabel: "去完成认证",
+          secondary: {
+            href: tradeUrl("/trade/orders.html"),
+            label: "返回我的订单",
+          },
+          retry: true,
+        });
+      } else {
+        showFilterError("当前账号尚未完成校园邮箱认证，暂时无法查看统计。");
+      }
       return;
     }
     if (initial) {
