@@ -2,7 +2,7 @@
 
 - 维护人：前端 B
 - 分支：`feat/checkout-ui`
-- 更新时间：2026-12-18
+- 更新时间：2026-12-19
 - 相关文档：[前端 B 阶段交付说明](trade-ui.md)、[项目 README](../../README.md)
 
 本文把前端 B 当前需要其他成员确认的接口、参数和联调事项集中列出。每个事项都有编号，请对接人按编号回复结论；确认后由前端 B 修改自己的代码和测试，不改动其他组员的文件。
@@ -28,6 +28,8 @@
 | PPT-1 | PPT + Pre | 演示截图和交易演示步骤 | 使用现有报告截图；真实联调后再补拍最终实测截图 | 否 |
 
 ## 2. 前端 A
+
+> 2026-12-19：FA-1、FA-2、FA-4 已由前端 A 的 PR #10 实现并经 B 侧复核；PR #10 尚未合并，合并后 B 侧再把 401 登录入口从 `/` 改为 `/market/login.html?return_to=...`。FA-3 中前端 A 已说明交易页可继续使用自己的请求封装和交易内导航。以下保留原始对接问题作为接口依据。
 
 ### FA-1 认证后返回原页面
 
@@ -258,27 +260,18 @@ README 的接口约定中没有用户列表或用户搜索接口。当前前端 
 
 - 评价正文为空时，前端 B 目前提交 `"content": ""`。请确认后端接受空字符串；如果要求 `null`，前端 B 改为传 `null`。
 - 所有失败响应统一使用 `{"code": "...", "message": "..."}`，HTTP 状态码按 README：`400/401/403/404/409/500`。
-- 重复评价返回 `409`。前端 B 会按“已经评价过”处理并重新读取订单。
+- 重复评价返回 `409`，业务码为 `ALREADY_REVIEWED` 时前端 B 按“已经评价过”处理并重新读取订单；其他 `409`（如 `ORDER_NOT_COMPLETED`）保留表单并刷新订单。
 
 ## 5. 组长 / 仓库对接人
 
 ### LEAD-1 Issue、分支和 PR 范围
 
-本地分支为 `feat/checkout-ui`。当前已有以下四个功能与交付提交（本对接文档会作为额外文档提交一起推送），覆盖整个前端 B 任务而不是只有首个结算页：
-
-```text
-de66b6a feat: add checkout page with mock trade data
-4815369 feat: add orders, wallet and admin trade pages
-7885375 feat: add switchable live trade request layer
-4a4f011 docs: add frontend B trade UI delivery report
-```
+本地分支为 `feat/checkout-ui`，已推送到 `origin` 并创建 PR #8，覆盖整个前端 B 任务。PR #8 已按前端 A 的评审意见提交修复，等待前端 A 复核。
 
 请组长确认：
 
-1. 当前是否已有对应的前端 B Issue；若没有，请前端 B 按本文末尾的 Issue 文案新建并认领。
-2. 是保持一个分支、一个 PR 覆盖整个前端 B，还是按 README 的“小 PR”原则拆分。当前提交是线性的，拆分需要重新整理分支和 PR 顺序。
-3. 由谁检查 **Files changed**、复现哪些步骤、由谁点击合并。
-4. 由谁执行 push；当前本地分支尚无 upstream，尚未推送到 `origin`。
+1. 是否保持一个分支、一个 PR 覆盖整个前端 B，还是按 README 的“小 PR”原则拆分。当前提交是线性的，拆分需要重新整理分支和 PR 顺序。
+2. 由谁检查 **Files changed**、复现哪些步骤、由谁点击合并。
 
 ### LEAD-2 ECharts 文件
 
@@ -298,10 +291,10 @@ de66b6a feat: add checkout page with mock trade data
 
 | 编号 | 状态 | 确认人 | 结论 |
 | --- | --- | --- | --- |
-| FA-1 | 待确认 | | |
-| FA-2 | 待确认 | | |
-| FA-3 | 待确认 | | |
-| FA-4 | 待确认 | | |
+| FA-1 | 已确认，待 PR #10 合并 | 前端 A / 前端 B | `/market/verify.html?return_to=...`，B 侧已复核并测试认证后返回。 |
+| FA-2 | 已确认，待 PR #10 合并后 B 侧接入 | 前端 A / 前端 B | `/market/login.html?return_to=...`；B 的 401 入口待替换。 |
+| FA-3 | 已确认 | 前端 A | 交易页可继续使用自己的请求封装和交易内导航。 |
+| FA-4 | 已确认 | 前端 A / 前端 B | 结算入口只传 `product_id`；真实模式附 `api_mode=live`；交易后刷新已联调。 |
 | BA-1 | 待确认 | | |
 | BA-2 | 待确认 | | |
 | BA-3 | 待确认 | | |
@@ -310,7 +303,7 @@ de66b6a feat: add checkout page with mock trade data
 | BB-3 | 待确认 | | |
 | BB-4 | 待确认 | | |
 | BB-5 | 待确认 | | |
-| LEAD-1 | 待确认 | | |
+| LEAD-1 | 进行中 | 前端 B | PR #8 已创建并提交评审修复，等待前端 A 复核；是否拆分与合并由组长确认。 |
 | LEAD-2 | 待确认 | | |
 | PPT-1 | 待确认 | | |
 
