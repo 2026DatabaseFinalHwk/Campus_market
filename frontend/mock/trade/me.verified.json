@@ -1,0 +1,9 @@
+{
+  "user_id": 1,
+  "username": "buyer",
+  "nickname": "小林",
+  "role": "user",
+  "is_verified": true,
+  "verification_method": "email",
+  "verified_at": "2026-12-14T15:00:00+08:00"
+}
