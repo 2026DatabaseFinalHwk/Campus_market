@@ -249,6 +249,40 @@ aside {
   font-size: 0.72em;
   margin-right: 3px;
 }
+.gift {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--green);
+  font-size: 17px;
+  line-height: 1.65;
+}
+.gift svg {
+  width: 1.15em;
+  height: 1.15em;
+}
+.product .gift {
+  font-size: 23px;
+  margin-right: 10px;
+  vertical-align: middle;
+}
+.reset-search {
+  color: var(--green);
+  font-size: 14px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: #eaf2e9;
+}
+.reset-search:hover {
+  text-decoration: underline;
+}
+.card > a:focus-visible {
+  outline-offset: -3px;
+  border-radius: inherit;
+}
+.card {
+  scroll-margin-block: 12px;
+}
 .pager {
   justify-content: center;
   margin-top: 28px;
@@ -504,6 +538,10 @@ output:empty {
   }
   .price {
     font-size: 17px;
+  }
+  .gift {
+    font-size: 14px;
+    gap: 3px;
   }
   .tag {
     font-size: 10px;

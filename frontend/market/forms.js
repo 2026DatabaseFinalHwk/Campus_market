@@ -6,10 +6,11 @@ import {
   returnAfterAuth,
   verification,
   productId,
-  imagePath,
 } from "./service.js";
 import { categories } from "./products.js";
 import { campuses, readCampus, withCampus } from "./campuses.js";
+import { amountOf, setupGuide } from "./listing.js";
+import { imageUrls, mediaFields, setupMedia } from "./photos.js";
 export { auth, verify, editor };
 
 function mount({ app, run }, title, content, label, submit, wide = false) {
@@ -153,14 +154,16 @@ async function editor(context) {
   )
     throw Error("只能编辑自己在售或已下架的商品");
   const { campus, description } = readCampus(p.description);
+  const original = p.image_urls || [];
   const form = mount(
     context,
     id ? "编辑商品" : "发布闲置",
     `
+    <section class="listing-main" aria-label="商品信息">
     <label>商品名称<input name="title" required maxlength="120" value="${esc(p.title)}" placeholder="例如，数据库教材"></label>
     <div class="pair"><label>分类<select name="category_id" required><option value="">选择分类</option>
       ${groups.map((g) => `<option value="${Number(g.category_id)}" ${g.category_id == p.category_id ? "selected" : ""}>${esc(g.category_name)}</option>`).join("")}</select></label>
-    <label>价格（元）<input name="price" inputmode="decimal" required value="${esc(p.price)}" placeholder="0.00"></label></div>
+    <label>价格（元）<input name="price" inputmode="decimal" required value="${esc(p.price)}" placeholder="填 0 表示免费赠送"></label></div>
     <div class="pickup">
       <label>交易地点<select name="campus" required aria-describedby="campus-info">
         <option value="" disabled ${campus ? "" : "selected"}>请选择交易校区</option>
@@ -168,35 +171,34 @@ async function editor(context) {
       </select></label>
       <small id="campus-info" class="sub" role="status"></small>
     </div>
-    <label>商品描述<textarea name="description" rows="4" required placeholder="使用情况、配件和校内公共交接点，请勿填写宿舍门牌或电话">${esc(description)}</textarea></label>
+    <div class="description-field">
+      <div class="field-heading">
+        <label for="description">商品描述</label>
+        <button type="button" class="insert-guide"></button>
+      </div>
+      <div class="defect-note"><strong>瑕疵提示</strong><span id="defect-tip"></span></div>
+      <textarea id="description" name="description" rows="6" required aria-describedby="defect-tip guide-help"
+        placeholder="介绍商品的使用情况、配件和公共交接点，请勿填写宿舍门牌或电话">${esc(description)}</textarea>
+      <small id="guide-help">模板会补充到原文末尾，空白提示行不会发布。</small>
+    </div>
     <label>标签（选填）<input name="listing_tag" maxlength="50" value="${esc(p.listing_tag)}" placeholder="例如，附笔记"></label>
-    <label>图片链接（选填）<textarea name="image_urls" rows="3" placeholder="每行一个 http、https 地址或站内路径，首张为封面">${esc((p.image_urls || []).join("\n"))}</textarea></label>`,
+    </section>
+    ${mediaFields(original)}`,
     id ? "保存修改" : "确认发布",
     async (data) => {
-      const amount = data.price.trim();
-      if (!/^\d{1,8}(\.\d{1,2})?$/.test(amount))
+      const amount = amountOf(data.price);
+      if (!amount)
         throw Error("请输入非负金额，整数最多 8 位，小数最多 2 位");
-      const images = data.image_urls
-        .split(/\r?\n/)
-        .map((s) => s.trim())
-        .filter(Boolean);
-      for (const src of images) {
-        if (
-          src.length > 1024 ||
-          !imagePath(src) ||
-          (!/^(https?:\/\/|\/)/i.test(src) && !p.image_urls?.includes(src))
-        )
-          throw Error("图片地址须为有效的 http、https 或站内路径，每条最多 1024 字符");
-      }
+      const images = imageUrls(data.image_urls, original);
       const body = {
         title: data.title.trim(),
-        description: withCampus(data.description, data.campus),
+        description: withCampus(cleanDescription(data.description), data.campus),
         category_id: Number(data.category_id),
-        price: Number(amount).toFixed(2),
+        price: amount,
         listing_tag: data.listing_tag.trim() || null,
         image_urls: images,
       };
-      if (!body.title || !body.description) throw Error("名称和描述不能为空");
+      if (!body.title) throw Error("请填写商品名称");
       if (new TextEncoder().encode(body.description).length > 65535)
         throw Error("描述超过数据库容量，请适当缩短");
       await api(id ? "/api/products/" + id : "/api/products", {
@@ -207,6 +209,8 @@ async function editor(context) {
     },
     true,
   );
+  const cleanDescription = setupGuide(form);
+  setupMedia(form, original);
   const select = form.elements.campus;
   function showDistrict() {
     const district = campuses.get(select.value);

@@ -1,5 +1,7 @@
 import { esc, icon } from "../shared/nav.js";
 import { campuses, readCampus } from "./campuses.js";
+import { priceLabel } from "./listing.js";
+import { breadcrumb, detailUrl, listState, listUrl, restoreList } from "./search.js";
 import {
   api,
   gate,
@@ -29,8 +31,6 @@ document.addEventListener(
   },
   true,
 );
-const url = (id) => "/market/product.html?product_id=" + productId(id);
-const price = (p) => `<strong class="price"><small>¥</small>${esc(p.price)}</strong>`;
 function favorite(id, active) {
   return `<button class="fav" data-action="favorite" data-id="${productId(id)}" aria-pressed="${!!active}"
     ${active == null ? "disabled" : ""} aria-label="${active == null ? "正在查询收藏状态" : active ? "取消收藏" : "收藏商品"}">${icon("heart")}</button>`;
@@ -43,18 +43,18 @@ function actions(p) {
     ${p.status === "on_sale" ? "下架" : "重新上架"}</button></div>`
     : "";
 }
-function card(p, page, user) {
+function card(p, state, user) {
   const id = productId(p.product_id);
-  const mine = page === "mine";
+  const mine = state.source === "mine";
   const { campus } = readCampus(p.description);
-  return `<article class="card">
-    <a href="${url(id)}">
+  return `<article class="card" data-item="${id}">
+    <a href="${esc(detailUrl(id, state))}">
       <div class="cover">${photo(p, p.image_url || p.image_urls?.[0])}</div>
       <div class="caption"><div class="card-title"><h3>${esc(p.title)}</h3>
       ${campus ? `<span class="campus">${icon("pin")}${campus}</span>` : ""}</div>
-      <div class="row">${price(p)}${p.listing_tag ? `<small class="tag">${esc(p.listing_tag)}</small>` : ""}
+      <div class="row">${priceLabel(p.price)}${p.listing_tag ? `<small class="tag">${esc(p.listing_tag)}</small>` : ""}
       ${mine || p.status !== "on_sale" ? `<small>${esc(statusLabel[p.status])}</small>` : ""}</div></div>
-    </a>${mine ? actions(p) : favorite(id, page === "favorites" || (user ? p.is_favorite : false))}</article>`;
+    </a>${mine ? actions(p) : favorite(id, state.source === "favorites" || (user ? p.is_favorite : false))}</article>`;
 }
 
 // 商品接口未返回 is_favorite 时再补查，先显示商品，不把收藏故障扩大到整个页面。
@@ -114,14 +114,8 @@ function profile(user) {
 }
 async function catalog({ page, app, user }) {
   const home = page === "index";
-  const q = (params.get("q") || "").trim();
-  const requestedCategory = params.get("category_id");
-  const category_id =
-    /^[1-9]\d*$/.test(requestedCategory) && Number.isSafeInteger(Number(requestedCategory))
-      ? requestedCategory
-      : "";
-  const requestedPage = Number(params.get("page"));
-  const number = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+  const state = listState(page);
+  const { q, category_id, page: number } = state;
   const paths = { index: "/api/products", mine: "/api/me/products", favorites: "/api/favorites" };
   const [groups, result] = await Promise.all([
     home ? categories() : [],
@@ -133,19 +127,12 @@ async function catalog({ page, app, user }) {
   if (!items.length && number > 1 && Number.isInteger(page_size) && page_size > 0 && total >= 0) {
     const last = Math.max(1, Math.ceil(total / page_size));
     if (number > last) {
-      const target = new URL(location.href);
-      target.searchParams.set("page", last);
-      location.replace(target.href);
+      location.replace(listUrl({ ...state, page: last }));
       return;
     }
   }
-  const link = (category, n) => {
-    const query = new URLSearchParams();
-    if (home && q) query.set("q", q);
-    if (home && category) query.set("category_id", category);
-    if (n > 1) query.set("page", n);
-    return location.pathname + (query.size ? "?" + esc(query.toString()) : "");
-  };
+  const link = (category, n) => esc(listUrl({ ...state, category_id: category, page: n }));
+  const resetKeyword = esc(listUrl({ ...state, q: "", page: 1 }));
   const filters = [{ category_id: "", category_name: "全部" }, ...groups]
     .map(
       (g) =>
@@ -166,14 +153,16 @@ async function catalog({ page, app, user }) {
       : "还没有收藏，点击商品右上角的爱心就能保存。";
   app.innerHTML = `${home ? hero(q, category_id) : page === "mine" ? profile(user) : ""}
     <div class="heading"><h2>${title}</h2><span>共 ${Number(total)} 件</span>
+    ${q ? `<a class="reset-search" href="${resetKeyword}">清除关键词 ×</a>` : ""}
     ${home ? `<nav class="filters" aria-label="商品分类">${filters}</nav>` : ""}</div>
     ${
       items.length
-        ? `<section class="grid">${items.map((p) => card(p, page, user)).join("")}</section>`
+        ? `<section class="grid">${items.map((p) => card(p, state, user)).join("")}</section>`
         : `<div class="panel empty"><p>${number > 1 ? "该页没有商品。" : empty}</p><a class="btn light" href="${number > 1 ? link(category_id, 1) : page === "mine" ? "/market/edit.html" : "/"}">${number > 1 ? "回到第一页" : page === "mine" ? "去发布" : "浏览全部商品"}</a></div>`
     }
     <div class="pager">${number > 1 ? `<a href="${link(category_id, number - 1)}">← 上一页</a>` : ""}
     ${number * page_size < total ? `<a href="${link(category_id, number + 1)}">下一页 →</a>` : ""}</div>`;
+  restoreList(app);
   if (home && user) loadFavorites(app);
 }
 async function detail({ app, user }) {
@@ -187,12 +176,13 @@ async function detail({ app, user }) {
       ? "暂无评价"
       : `★ ${Number(p.star_rating).toFixed(1)} 分 · ${Number(p.review_count)} 条评价`;
   const { campus, description } = readCampus(p.description);
+  const back = breadcrumb(id);
   document.title = p.title + " · 中山大学校园二手集市";
-  app.innerHTML = `<a class="crumb" href="/">← 返回集市</a>
+  app.innerHTML = `<a class="crumb" href="${esc(back.href)}">← ${back.text}</a>
     <article class="panel product"><div><div class="cover">${photo(p, images[0])}</div>
     ${images.length > 1 ? `<div class="thumbs">${images.map((src, i) => `<button aria-label="第 ${i + 1} 张图片">${photo(p, src)}</button>`).join("")}</div>` : ""}</div>
     <div><div class="row"><small class="tag">${esc(statusLabel[p.status])}</small>商品 #${Number(id)}</div>
-    <h1>${esc(p.title)}</h1>${price(p)} ${p.listing_tag ? `<span class="tag">${esc(p.listing_tag)}</span>` : ""}
+    <h1>${esc(p.title)}</h1>${priceLabel(p.price)} ${p.listing_tag ? `<span class="tag">${esc(p.listing_tag)}</span>` : ""}
     <div class="location">${icon("pin")}<strong>${campus || "交易校区待确认"}</strong>
     ${campus ? `<span>${campuses.get(campus)}</span>` : ""}</div>
     <p class="description">${esc(description || "卖家还没有填写描述。")}</p>
