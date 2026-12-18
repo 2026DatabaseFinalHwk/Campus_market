@@ -57,6 +57,7 @@ const dom = {
   flash: document.getElementById("order-flash"),
   flashTitle: document.getElementById("order-flash-title"),
   flashMessage: document.getElementById("order-flash-message"),
+  flashRetry: document.getElementById("order-flash-retry"),
   walletBlock: document.getElementById("order-wallet-block"),
   walletAvailable: document.getElementById("order-wallet-available"),
   walletFrozen: document.getElementById("order-wallet-frozen"),
@@ -77,6 +78,7 @@ const state = {
   wallet: null,
   walletStatus: "loading",
   walletError: "",
+  walletRequestId: 0,
   actionBusy: false,
   actionFlash: null,
   reviewFlash: null,
@@ -346,6 +348,7 @@ function updateFlash() {
   const flash = state.actionFlash;
   if (!flash) {
     dom.flash.hidden = true;
+    dom.flashRetry.hidden = true;
     return;
   }
 
@@ -353,6 +356,12 @@ function updateFlash() {
   dom.flash.hidden = false;
   dom.flashTitle.textContent = flash.title;
   dom.flashMessage.textContent = flash.message;
+  dom.flashRetry.hidden = !flash.retry;
+  if (flash.retry) {
+    dom.flashRetry.href =
+      globalThis.location.pathname + globalThis.location.search;
+    dom.flashRetry.textContent = flash.retryLabel || "刷新订单状态";
+  }
 }
 
 function makeActionButton(label, className, handler) {
@@ -619,7 +628,10 @@ function renderReviewForm() {
       };
       renderOrderView();
     } catch (reviewError) {
-      if (reviewError?.status === 409) {
+      if (
+        reviewError?.status === 409 &&
+        reviewError?.code === "ALREADY_REVIEWED"
+      ) {
         state.order = {
           ...state.order,
           reviewed: true,
@@ -642,6 +654,58 @@ function renderReviewForm() {
           message: "已为你刷新订单状态，每笔订单只能评价一次。",
         };
         renderOrderView();
+        return;
+      }
+
+      if (reviewError?.status === 409) {
+        let freshOrder = null;
+        try {
+          freshOrder = await getOrder(orderId);
+        } catch {
+          // 重新读取失败时保留当前表单，并显示原始错误。
+        }
+
+        if (freshOrder) {
+          state.order = freshOrder;
+          const hasReview = Boolean(
+            freshOrder.review &&
+              Number.isInteger(freshOrder.review.rating),
+          );
+
+          if (freshOrder.reviewed === true || hasReview) {
+            state.actionFlash = null;
+            state.reviewFlash = {
+              tone: "warning",
+              title: "该订单已经评价过",
+              message: "已为你刷新订单状态，每笔订单只能评价一次。",
+            };
+            renderOrderView();
+            return;
+          }
+
+          if (freshOrder.status !== "completed") {
+            state.reviewFlash = null;
+            state.actionFlash = {
+              tone: "warning",
+              title: "订单状态已更新",
+              message: `订单当前为“${orderStatusLabel(
+                freshOrder.status,
+              )}”，暂时不能评价。`,
+            };
+            renderOrderView();
+            return;
+          }
+        }
+
+        for (const control of controls) {
+          control.disabled = false;
+        }
+        submit.disabled = false;
+        submit.textContent = "提交评价";
+        error.textContent = freshOrder
+          ? `${reviewError?.message || "评价提交失败，请稍后重试。"} 已重新读取订单状态，请核对后重试。`
+          : `${reviewError?.message || "评价提交失败，请稍后重试。"} 重新读取订单状态失败，请稍后刷新页面。`;
+        error.hidden = false;
         return;
       }
 
@@ -760,6 +824,8 @@ function renderWallet() {
 }
 
 async function loadWallet() {
+  const requestId = ++state.walletRequestId;
+
   if (!state.me) {
     return;
   }
@@ -767,6 +833,7 @@ async function loadWallet() {
   if (!state.me.is_verified) {
     state.wallet = null;
     state.walletStatus = "verification";
+    state.walletError = "";
     renderWallet();
     return;
   }
@@ -777,14 +844,22 @@ async function loadWallet() {
   }
 
   try {
-    state.wallet = await getWallet();
+    const wallet = await getWallet();
+    if (requestId !== state.walletRequestId) {
+      return;
+    }
+    state.wallet = wallet;
     state.walletStatus = "ready";
     state.walletError = "";
   } catch (error) {
+    if (requestId !== state.walletRequestId) {
+      return;
+    }
     state.wallet = null;
     if (isVerificationRequired(error)) {
       state.me = { ...state.me, is_verified: false };
       state.walletStatus = "verification";
+      state.walletError = "";
       renderTradeNav({ me: state.me, activePage: "orders" });
     } else {
       state.walletStatus = "error";
@@ -846,6 +921,65 @@ function closeConfirm(confirmed) {
   dom.confirmDialog.close(confirmed ? "confirm" : "cancel");
 }
 
+function isUncertainActionError(error) {
+  return (
+    error?.status === 0 ||
+    (typeof error?.status === "number" && error.status >= 500)
+  );
+}
+
+function successFlashForAction(isComplete) {
+  return {
+    tone: "success",
+    title: isComplete ? "确认收货成功" : "订单已取消",
+    message: isComplete
+      ? "冻结款项已结算给卖家，订单状态已刷新。"
+      : isBuyer()
+        ? "冻结款项已解冻回你的可用余额，商品已恢复在售。"
+        : "买家冻结的款项已解冻，订单状态已刷新。",
+  };
+}
+
+async function reconcileUncertainAction(isComplete) {
+  const actionLabel = isComplete ? "确认收货" : "取消订单";
+  state.actionFlash = {
+    tone: "warning",
+    title: "操作结果待确认",
+    message: `没有收到${actionLabel}的明确结果，正在重新查询订单状态…`,
+  };
+  renderActionCard();
+
+  let freshOrder;
+  try {
+    freshOrder = await getOrder(orderId);
+  } catch {
+    state.actionFlash = {
+      tone: "warning",
+      title: "操作结果待确认",
+      message: `重新查询订单状态失败。${actionLabel}可能已经生效，请刷新页面确认，避免重复操作。`,
+      retry: true,
+    };
+    await loadWallet();
+    return;
+  }
+
+  state.order = freshOrder;
+  const expectedStatus = isComplete ? "completed" : "cancelled";
+  if (freshOrder.status === expectedStatus) {
+    state.actionFlash = successFlashForAction(isComplete);
+  } else {
+    state.actionFlash = {
+      tone: "warning",
+      title: "操作尚未生效",
+      message: `重新查询后，订单当前状态为“${orderStatusLabel(
+        freshOrder.status,
+      )}”。${actionLabel}未生效，请核对后重试。`,
+    };
+  }
+
+  await loadWallet();
+}
+
 async function performOrderAction(kind) {
   if (state.actionBusy) {
     return;
@@ -893,20 +1027,16 @@ async function performOrderAction(kind) {
         : { cancelled_at: new Date().toISOString(), completed_at: null }),
     });
 
-    state.actionFlash = {
-      tone: "success",
-      title: isComplete ? "确认收货成功" : "订单已取消",
-      message: isComplete
-        ? "冻结款项已结算给卖家，订单状态已刷新。"
-        : isBuyer()
-          ? "冻结款项已解冻回你的可用余额，商品已恢复在售。"
-          : "买家冻结的款项已解冻，订单状态已刷新。",
-    };
-
+    state.actionFlash = successFlashForAction(isComplete);
     await refreshAfterAction();
   } catch (error) {
     if (error?.status === 401) {
       showPageError(error);
+      return;
+    }
+
+    if (isUncertainActionError(error)) {
+      await reconcileUncertainAction(isComplete);
       return;
     }
 
@@ -918,11 +1048,7 @@ async function performOrderAction(kind) {
         "操作暂时失败，请稍后重试。确认与取消都可以重复提交，不会重复扣款或退款。",
     };
 
-    if (
-      error?.status === 409 ||
-      error?.status === 0 ||
-      (error?.status && error.status >= 500)
-    ) {
+    if (error?.status === 409) {
       await refreshAfterAction();
     }
   } finally {
