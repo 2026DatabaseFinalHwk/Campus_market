@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 282">
+<defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#bdced0"/><stop offset="1" stop-color="#fff" stop-opacity=".16"/></linearGradient>
+<filter id="shade" x="-40%" y="-40%" width="185%" height="185%"><feDropShadow dx="3" dy="10" stdDeviation="7" flood-color="#292418" flood-opacity=".22"/></filter></defs>
+<path fill="#bdced0" d="M0 0h400v282H0z"/><path fill="url(#bg)" d="M0 0h400v282H0z"/>
+<g filter="url(#shade)"><g transform="rotate(18 200 141)">
+<path d="M103 174C57-4 343-4 297 174" stroke="#1f3438" stroke-width="18" fill="none"/>
+<path d="M104 134C86 11 313 11 296 134" stroke="#536361" stroke-width="10" fill="none"/>
+<g transform="translate(0 0) scale(1 1) rotate(-12 120 183)"><rect x="98" y="135" width="59" height="107" rx="27" fill="#1d292c"/><rect x="86" y="144" width="46" height="88" rx="21" fill="#495758"/><rect x="89" y="144" width="35" height="83" rx="17" fill="#344145"/><rect x="87" y="100" width="14" height="84" rx="7" fill="#647574"/><circle cx="95" cy="179" r="7" fill="#bbc0ad"/></g><g transform="translate(400 0) scale(-1 1) rotate(-12 120 183)"><rect x="98" y="135" width="59" height="107" rx="27" fill="#1d292c"/><rect x="86" y="144" width="46" height="88" rx="21" fill="#495758"/><rect x="89" y="144" width="35" height="83" rx="17" fill="#344145"/><rect x="87" y="100" width="14" height="84" rx="7" fill="#647574"/><circle cx="95" cy="179" r="7" fill="#bbc0ad"/></g></g></g></svg>

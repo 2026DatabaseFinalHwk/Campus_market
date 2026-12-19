@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 282">
+<defs><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#efc6a0"/><stop offset="1" stop-color="#fff" stop-opacity=".16"/></linearGradient>
+<filter id="shade" x="-40%" y="-40%" width="185%" height="185%"><feDropShadow dx="3" dy="10" stdDeviation="7" flood-color="#292418" flood-opacity=".22"/></filter></defs>
+<path fill="#efc6a0" d="M0 0h400v282H0z"/><path fill="url(#bg)" d="M0 0h400v282H0z"/>
+<g filter="url(#shade)"><defs><pattern id="net" width="9" height="9" patternUnits="userSpaceOnUse"><path d="M0 9V0h9" fill="none" stroke="#fffbe4" stroke-width="2"/></pattern></defs>
+<g transform="translate(165 91)rotate(-38)"><path stroke="#1d5e5e" stroke-width="6" d="M0 45v133"/><path stroke="#27363b" stroke-width="16" stroke-linecap="round" d="M0 128v62"/><ellipse rx="46" ry="58" fill="url(#net)" stroke="#1d5e5e" stroke-width="8"/></g><g transform="translate(251 107)rotate(40)"><path stroke="#b54b2b" stroke-width="6" d="M0 45v133"/><path stroke="#27363b" stroke-width="16" stroke-linecap="round" d="M0 128v62"/><ellipse rx="46" ry="58" fill="url(#net)" stroke="#b54b2b" stroke-width="8"/></g>
+<g transform="translate(304 210)rotate(32)"><path fill="#fffbea" d="M-22-32h44L10 3h-20z"/><circle r="11" fill="#f6f1dc"/><path d="M-11-4h22" stroke="#2f493a" stroke-width="5"/></g></g></svg>
