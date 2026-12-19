@@ -12,6 +12,7 @@ import pymysql
 from waitress import create_server
 
 from .app import create_app
+from .inbox import remind_expiring
 from .trade.protection import sweep_expired
 from .db import connect
 from . import demo
@@ -62,7 +63,7 @@ def check_database(config):
     with connect(config) as db, db.cursor() as cur:
         stage = demo.schema_stage(cur)
         if stage != "READY":
-            raise RuntimeError(f"{config['DB_NAME']} 当前为 {stage}，请按 database/README.md 升级至 013。")
+            raise RuntimeError(f"{config['DB_NAME']} 当前为 {stage}，请按 database/README.md 升级至 {demo.LATEST:03}。")
         cur.execute("SELECT is_verified, verification_method, verified_at FROM users LIMIT 0")
         cur.execute("SELECT star_rating FROM v_seller_ratings LIMIT 0")
         cur.execute("SELECT order_id FROM v_wallet_ledger LIMIT 0")
@@ -79,8 +80,9 @@ def monitor_expiry(app, stop):
         try:
             with app.app_context():
                 count = sweep_expired()
+                remind_expiring()
         except Exception as exc:
-            app.logger.warning("本轮自动退款检查失败，将于一分钟后重试（%s）", type(exc).__name__)
+            app.logger.warning("本轮交付期限检查失败，将于一分钟后重试（%s）", type(exc).__name__)
             count = 0
         stop.wait(1 if count == 50 else 60)
 
@@ -104,11 +106,16 @@ def run():
     if args.demo:
         prepare_demo(config)
         if args.enrich:
-            from .demo_catalog import enrich, ensure_practice
+            from .demo_catalog import enrich, ensure_practice, populate
             with connect(config) as db:
                 result = enrich(db)
                 result["products"] += ensure_practice(db)
-            print(f"本次新增 {result['products']} 件在售商品、{result['users']} 个虚构账号、{result['reviews']} 条评价。")
+                history = populate(db)
+            print(f"本次新增 {result['products'] + history['products']} 件在售商品、"
+                  f"{result['users'] + history['users']} 个虚构账号、"
+                  f"{result['reviews'] + history['reviews']} 条评价。")
+            print(f"新增历史成交 {history['completed']} 笔，取消 {history['cancelled']} 笔。"
+                  f"补全 {history['refreshed']} 件原演示商品的资料。")
         print("演示账号 demo_buyer、demo_seller、demo_admin。新注册请用 @campus.example，验证码在本窗口显示。")
     else:
         print("使用项目库。未接入校方邮箱，演示认证仅在 --demo 模式可用。")
@@ -138,7 +145,7 @@ if __name__ == "__main__":
             1044: "请核对账号是否有权访问或新建目标数据库。",
             1049: "项目库不存在，请先按说明建库或选择 --demo。",
             1146: "缺少表或视图。请按 database/README.md 运行数据库自检。",
-            1054: "表结构不完整，请核对 005 至 013 的导入情况。",
+            1054: f"表结构不完整，请核对 005 至 {demo.LATEST:03} 的导入情况。",
         }.get(code, "请检查数据库权限和 SQL 初始化状态。未自动删除或重建已有库。")
         sys.exit(f"MySQL 错误 {code}。{hint}")
     except (ValueError, RuntimeError) as exc:

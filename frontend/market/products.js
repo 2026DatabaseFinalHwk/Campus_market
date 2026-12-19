@@ -17,7 +17,7 @@ export { categories, catalog, detail, manage };
 
 function photo(product, src) {
   const fallback = "/market/assets/" + (mock && product.art ? product.art : "empty") + ".svg";
-  return `<img src="${esc(imagePath(src) || fallback)}" alt="${esc(product.title)}" referrerpolicy="no-referrer" data-fallback="${esc(fallback)}">`;
+  return `<img loading="lazy" decoding="async" src="${esc(imagePath(src) || fallback)}" alt="${esc(product.title)}" referrerpolicy="no-referrer" data-fallback="${esc(fallback)}">`;
 }
 document.addEventListener(
   "error",
@@ -35,9 +35,14 @@ function favorite(id, active) {
   return `<button class="fav" data-action="favorite" data-id="${productId(id)}" aria-pressed="${!!active}"
     ${active == null ? "disabled" : ""} aria-label="${active == null ? "正在查询收藏状态" : active ? "取消收藏" : "收藏商品"}">${icon("heart")}</button>`;
 }
-function actions(p) {
+function isDemoAdmin(user) {
+  return !mock && user?.demo_verification && user.role === "admin";
+}
+function actions(p, user) {
   if (p.moderation_reason != null)
-    return `<p class="removed-note"><strong>管理员已下架</strong>${esc(p.moderation_reason || "如有疑问，请联系管理员。")}</p>`;
+    return `<p class="removed-note"><strong>管理员已限制展示</strong>${esc(p.moderation_reason || "如有疑问，请联系管理员。")}</p>`;
+  if (isDemoAdmin(user) && p.status === "offline")
+    return '<p class="sub">演示管理员的历史商品不能重新上架。</p>';
   return ["on_sale", "offline"].includes(p.status)
     ? `<div class="row">
     <a class="btn light" href="/market/edit.html?product_id=${Number(p.product_id)}">编辑</a>
@@ -48,7 +53,7 @@ function actions(p) {
 function card(p, state, user) {
   const id = productId(p.product_id);
   const mine = state.source === "mine";
-  const { campus } = readCampus(p.description);
+  const { campus } = readCampus(p.description, p.campus);
   return `<article class="card" data-item="${id}">
     <a href="${esc(detailUrl(id, state))}">
       <div class="cover">${photo(p, p.image_url || p.image_urls?.[0])}</div>
@@ -57,7 +62,7 @@ function card(p, state, user) {
       <div class="row">${priceLabel(p.price)}${p.listing_tag ? `<small class="tag">${esc(p.listing_tag)}</small>` : ""}
       ${mine || p.status !== "on_sale" ? `<small>${esc(statusLabel[p.status])}</small>` : ""}</div>
       ${listingTraits(p)}</div>
-    </a>${mine ? actions(p) : favorite(id, state.source === "favorites" || (user ? p.is_favorite : false))}</article>`;
+    </a>${mine ? actions(p, user) : favorite(id, state.source === "favorites" || (user ? p.is_favorite : false))}</article>`;
 }
 
 // 商品接口未返回 is_favorite 时再补查，先显示商品，不把收藏故障扩大到整个页面。
@@ -247,11 +252,12 @@ async function detail({ app, user }) {
     p.star_rating == null || !Number(p.review_count)
       ? "暂无评价"
       : `★ ${Number(p.star_rating).toFixed(1)} 分 · ${Number(p.review_count)} 条评价`;
-  const { campus, description } = readCampus(p.description);
+  const { campus, description } = readCampus(p.description, p.campus);
   const back = breadcrumb(id);
   document.title = p.title + " · 中山大学校园二手集市";
   app.innerHTML = `<a class="crumb" href="${esc(back.href)}">← ${back.text}</a>
     <article class="panel product"><div><div class="cover">${photo(p, images[0])}</div>
+    ${images[0]?.startsWith("/market/photos/") ? '<p class="sub">演示商品使用同类物品实拍图，型号与成色以面交为准。</p>' : ""}
     ${images.length > 1 ? `<div class="thumbs">${images.map((src, i) => `<button aria-label="第 ${i + 1} 张图片">${photo(p, src)}</button>`).join("")}</div>` : ""}</div>
     <div><div class="row"><small class="tag">${esc(statusLabel[p.status])}</small>商品 #${Number(id)}${report}</div>
     <h1>${esc(p.title)}</h1>
@@ -263,7 +269,9 @@ async function detail({ app, user }) {
     ${p.meetup_location ? `<span class="meetup">面交地点 · ${esc(p.meetup_location)}</span>` : ""}</div>
     <p class="description">${esc(description || "卖家还没有填写描述。")}</p>
     <p class="seller">校园卖家 <strong>${!mock && p.seller_nickname ? esc(p.seller_nickname) : "#" + Number(p.seller_id)}</strong>　${rating}</p>
-    <div class="row product-actions">${own ? actions(p) : available ? `<a class="btn" data-trade="${Number(id)}" href="${tradeLink("checkout", id)}">去结算 ${icon("arrow")}</a>` : "当前无法购买"}
+    <div class="row product-actions">${own ? actions(p, user) : isDemoAdmin(user)
+      ? '<span class="sub">演示管理员负责仲裁，请切换普通买家账号后交易。</span>'
+      : available ? `<a class="btn" data-trade="${Number(id)}" href="${tradeLink("checkout", id)}">去结算 ${icon("arrow")}</a>` : "当前无法购买"}
     ${!mock && own ? '<a class="btn light" href="/market/inbox.html">回复咨询</a>' : ""}
     ${!mock && !own && available ? `<a class="btn light" href="${afterLogin(inbox)}">${consult}</a>` : ""}
     ${favorite(id, user ? p.is_favorite : false)}</div>

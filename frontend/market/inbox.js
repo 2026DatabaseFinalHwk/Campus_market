@@ -5,6 +5,7 @@ import { amountOf } from "./listing.js";
 const el = (id) => document.getElementById(id);
 const historyBox = document.querySelector(".history");
 const address = (id) => `/market/inbox.html?thread_id=${id}`;
+const orderAddress = (id) => `/trade/order.html?order_id=${id}&api_mode=live`;
 const endpoint = () => `/api/inbox/threads/${thread}`;
 let user, thread, room, items = [], filter = "all", busy = false, queued;
 const messages = new Map();
@@ -25,20 +26,37 @@ function timeLabel(value) {
   });
 }
 
+function destination(item) {
+  if (item.order_id) return orderAddress(item.order_id);
+  if (item.kind === "inquiry") return address(item.thread_id);
+  if (item.event_type === "top_up") return "/trade/wallet.html?api_mode=live";
+  if (item.event_type === "report") return "/market/profile.html?api_mode=live#reports";
+  return `/market/product.html?api_mode=live&product_id=${item.product_id}`;
+}
+
+function unreadNotifications() {
+  return items.filter(item => item.kind === "notification" && item.unread_count)
+    .map(item => item.notification_id);
+}
+
 function showThreads() {
+  el("read-notices").hidden = !unreadNotifications().length;
   const visible = items.filter((item) =>
-    filter === "all" || (filter === "unread" ? item.unread_count : item.kind === filter));
+    filter === "all" || (filter === "unread" ? item.unread_count : item.kind === filter)
+    || (filter === "order" && item.order_id));
   const html = visible.map((item) => {
-    const order = item.kind === "order";
-    const href = order ? `/trade/order.html?order_id=${item.order_id}&api_mode=live` : address(item.thread_id);
-    const current = !order && item.thread_id === thread;
+    const notification = item.kind === "notification";
+    const current = item.kind === "inquiry" && item.thread_id === thread;
+    const tag = item.order_id ? "订单 #" + item.order_id : notification ? "系统通知" : "咨询";
     const preview = (item.is_mine ? "我 · " : "") + (item.last_message || "发出第一条消息");
-    return `<a href="${esc(href)}" ${current ? 'aria-current="page"' : ""}>
+    return `<a href="${esc(destination(item))}" ${current ? 'aria-current="page"' : ""}
+        ${notification ? `data-notification="${esc(item.notification_id)}"` : ""}
+        ${item.unread_count ? "data-unread" : ""}>
         <div><b>${esc(item.peer_nickname)}</b><time>${esc(timeLabel(item.updated_at))}</time></div>
-        <div><small>${order ? "订单 #" + item.order_id : "咨询"}</small><span>${esc(item.title)}</span></div>
+        <div><small>${esc(tag)}</small><span>${esc(item.title)}</span></div>
         <div><span>${esc(preview)}</span>${item.unread_count ? `<strong>${item.unread_count}</strong>` : ""}</div>
       </a>`;
-  }).join("") || `<p>${items.length ? "这个分组暂无消息" : "暂无会话，去商品页联系卖家吧"}</p>`;
+  }).join("") || `<p>${items.length ? "这个分组暂无消息" : "暂无消息，去商品页联系卖家吧"}</p>`;
   // 自动刷新时保持当前键盘焦点和列表的滚动位置。
   const list = el("conversations");
   if (renderedHTML.get(list) === html) return;
@@ -51,6 +69,10 @@ function showThreads() {
 function renderBargain(data) {
   const offer = data.active_offer;
   const checkout = `<a href="${esc(tradeLink("checkout", data.product_id))}" class="btn">去结算</a>`;
+  if (data.active_order_id) {
+    return `<span>已下单，请移步订单页留言</span>
+      <a class="btn" href="${esc(orderAddress(data.active_order_id))}">查看订单</a>`;
+  }
   if (!data.can_message) return "商品已不在售或账号不可用，可查看历史消息。";
   if (offer?.status === "accepted") {
     return `<div><b>专属价 ¥${esc(offer.amount)}</b><p>仅本次议价的买家可用，成交前商品仍可售给他人。</p></div>
@@ -61,7 +83,8 @@ function renderBargain(data) {
       ? "等待卖家回复，当前尚未扣款。" : "同意后仅此买家按报价结算，公开标价不变。"}</p></div>
       ${!data.is_buyer ? `<div class="answer">
         <button class="btn light" data-action="reject">拒绝</button>
-        <button class="btn" data-action="accept">同意报价</button></div>` : ""}`;
+        <button class="btn" data-action="accept">同意报价</button></div>` :
+        '<button class="btn light" data-action="withdraw">撤回报价</button>'}`;
   }
   if (!data.is_buyer) return data.negotiable ? "可议价 · 买家出价后可在这里答复" : "该商品暂不接受议价";
   if (!user.is_verified) {
@@ -79,7 +102,7 @@ function drawMessages({ earlier = false, jump = false } = {}) {
   const oldHeight = historyBox.scrollHeight;
   const atBottom = oldHeight - historyBox.clientHeight - historyBox.scrollTop < 64;
   el("older").hidden = !canLoadMore;
-  const labels = { pending: "待回复", accepted: "已同意", rejected: "已拒绝", expired: "已失效", used: "已使用" };
+  const labels = { pending: "待回复", accepted: "已同意", rejected: "已拒绝", expired: "已失效", used: "已使用", withdrawn: "已撤回" };
   const rendered = [...messages.values()].sort((a, b) => a.message_id - b.message_id).map((m) =>
     `<div class="bubble${m.is_mine ? " mine" : ""}">
       <time>${m.is_mine ? "我" : esc(room.peer_nickname)} · ${esc(timeLabel(m.created_at))}</time>
@@ -162,6 +185,33 @@ async function send(path, body, input, sent) {
   if (input && input.value === sent) input.value = "";
   await refresh(true);
 }
+
+async function markNotifications(ids) {
+  for (let offset = 0; offset < ids.length; offset += 100) {
+    await api("/api/inbox/notifications/read", {
+      method: "POST", body: { ids: ids.slice(offset, offset + 100) },
+    });
+  }
+  window.dispatchEvent(new Event("cm:unread"));
+}
+
+el("read-notices").onclick = () => {
+  const ids = unreadNotifications();
+  run(async () => {
+    await markNotifications(ids);
+    await refresh();
+  });
+};
+
+el("conversations").onclick = (event) => {
+  const link = event.target.closest("a[data-notification][data-unread]");
+  if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  run(async () => {
+    await markNotifications([Number(link.dataset.notification)]);
+    location.assign(link.href);
+  });
+};
 
 el("older").onclick = () => run(async () => {
   const before_id = Math.min(...messages.keys());

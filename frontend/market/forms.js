@@ -193,6 +193,13 @@ function renderVerification(context) {
 
 async function editor(context) {
   const id = params.has("product_id") ? productId(params.get("product_id")) : null;
+  if (!id && !mock && context.user.demo_verification && context.user.role === "admin") {
+    context.app.innerHTML = `<section class="panel narrow">
+      <h1>请切换卖家账号</h1>
+      <p>演示管理员负责处理交易争议。请退出后用 demo_seller 或其他已认证的普通账号发布闲置。</p>
+      <a class="btn" href="/market/profile.html?api_mode=live">前往个人中心</a></section>`;
+    return;
+  }
   const [groups, p] = await Promise.all([categories(), id ? api("/api/products/" + id) : {}]);
   if (
     id &&
@@ -202,8 +209,8 @@ async function editor(context) {
   )
     throw Error("只能编辑自己在售或已下架的商品");
   if (p.moderation_reason != null)
-    throw Error("管理员已下架此商品，暂时不能编辑。请到「我的发布」查看原因。");
-  const { campus, description } = readCampus(p.description);
+    throw Error("管理员已限制展示此商品，暂时不能编辑。请到「我的发布」查看原因。");
+  const { campus, description } = readCampus(p.description, p.campus);
   const original = p.image_urls || [];
   const form = mount(
     context,
@@ -252,9 +259,13 @@ async function editor(context) {
         throw Error("请输入非负金额，整数最多 8 位，小数最多 2 位");
       const originalPrice = data.original_price.trim() ? amountOf(data.original_price) : null;
       if (originalPrice === "") throw Error("原价应为非负金额，整数最多 8 位，小数最多 2 位");
+      const detail = cleanDescription(data.description);
+      if (!detail.trim()) throw Error("请填写商品描述");
+      if (!campuses.has(data.campus)) throw Error("请选择交易校区");
       const body = {
         title: data.title.trim(),
-        description: withCampus(cleanDescription(data.description), data.campus),
+        description: mock ? withCampus(detail, data.campus) : detail,
+        ...(mock ? {} : { campus: data.campus }),
         category_id: Number(data.category_id),
         price: amount,
         original_price: originalPrice,

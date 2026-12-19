@@ -174,7 +174,7 @@ async function loadReports(page) {
     const result = await request("/api/me/reports?page_size=5&page=" + page);
     if (!user) return;
     reportPage = page;
-    const labels = { takedown: "已处理 · 违规下架", dismiss: "已处理 · 驳回举报" };
+    const labels = { takedown: "举报成立 · 违规下架", hide: "举报成立 · 限制展示", dismiss: "已处理 · 驳回举报" };
     const dateText = (date) => new Date(date).toLocaleString("zh-CN", { hour12: false });
     list.replaceChildren(...result.items.map((item) => {
       const entry = document.createElement("article");

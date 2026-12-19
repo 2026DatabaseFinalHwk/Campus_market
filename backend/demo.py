@@ -5,7 +5,10 @@ from pathlib import Path
 
 from werkzeug.security import generate_password_hash
 
+from .demo_photos import photo_url
+
 DEMO = "campus_market_demo"
+LATEST = 17
 SCRIPTS = Path(__file__).resolve().parents[1] / "database"
 
 
@@ -15,7 +18,7 @@ def exists(cur, name):
 
 
 def _statements(text):
-    """001–013 每条语句在行尾结束。存储过程体在 DELIMITER $$ 和 DELIMITER ; 之间。"""
+    """脚本每条语句在行尾结束。存储过程体在 DELIMITER $$ 和 DELIMITER ; 之间。"""
     end = ";"
     lines = []
     for line in text.splitlines():
@@ -41,7 +44,7 @@ def install(cur, name):
         raise ValueError("不能在原项目库运行这个初始化工具")
     cur.execute(f"CREATE DATABASE {name} CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci")
     cur.execute(f"USE {name}")
-    for number in range(1, 14):
+    for number in range(1, LATEST + 1):
         _migrate(cur, name, number)
 
 
@@ -77,7 +80,7 @@ def upgrade_demo(cur):
         raise RuntimeError("另一个窗口正在升级演示库，请稍后重试")
     try:
         stage = schema_stage(cur)
-        for number in range(8, 14):
+        for number in range(8, LATEST + 1):
             if stage == f"NEED_{number:03}":
                 _migrate(cur, DEMO, number)
                 stage = schema_stage(cur)
@@ -122,7 +125,7 @@ def seed(db, member_password, admin_password):
                     VALUES (%s,%s,%s,%s,%s,%s)
                 """, (users["demo_seller"], category_id, title, description, price, tag))
                 cur.execute("INSERT INTO product_images (product_id,image_url) VALUES (%s,%s)",
-                            (cur.lastrowid, f"/market/assets/{art}.svg"))
+                            (cur.lastrowid, photo_url(art, title)))
         db.commit()
     except Exception:
         db.rollback()

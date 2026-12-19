@@ -8,9 +8,8 @@
   align-items: center;
   gap: 10px;
 }
-.inbox-head { margin: 6px 0 20px; gap: 16px; }
-#summary { color: var(--muted); }
-#refresh { margin-left: auto; }
+.inbox-head { margin: 6px 0 20px; gap: 16px; flex-wrap: wrap; }
+#summary { color: var(--muted); margin-right: auto; }
 #notice {
   color: #953a17;
   background: #fff2e7;
@@ -34,11 +33,14 @@
 }
 .threads { border-right: 1px solid var(--line); }
 #filters { padding: 15px; gap: 5px; border-bottom: 1px solid var(--line); }
-#filters button { flex: 1; padding: 6px; color: var(--muted); font-size: 14px; border-radius: 18px; }
+#filters button { flex: 1; padding: 6px 2px; color: var(--muted); font-size: 14px; border-radius: 18px; }
 #filters [aria-pressed="true"] { color: var(--green); font-weight: 650; background: #e1f0e5; }
 #conversations { overflow-y: auto; }
 #conversations a { display: block; padding: 16px 18px; border-bottom: 1px solid #edf1ed; }
 #conversations a:hover { background: #f6faf6; }
+#conversations a[data-notification] b { color: var(--green); }
+#conversations a[data-notification] > div:last-child span { white-space: normal; overflow-wrap: anywhere; }
+#conversations a[data-unread] { background: #f6faf6; }
 #conversations a[aria-current] { background: #edf7ee; box-shadow: inset 4px 0 var(--green); }
 #conversations a:focus-visible { outline-offset: -4px; }
 #conversations a > div + div { margin-top: 5px; }
@@ -103,7 +105,7 @@
 #compose { align-items: flex-end; padding: 15px 22px; border-top: 1px solid var(--line); }
 #compose textarea { flex: 1; min-width: 0; font-size: 16px; resize: none; }
 @media (max-width: 740px) {
-  .inbox-head { gap: 12px; margin-bottom: 14px; }
+  .inbox-head { gap: 8px; margin-bottom: 14px; }
   .inbox-head h1 { font-size: 23px; }
   #summary { font-size: 13px; }
   .mailbox { display: block; border-radius: 15px; }

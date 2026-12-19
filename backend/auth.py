@@ -64,6 +64,14 @@ def require_verified_student():
     return user
 
 
+def require_new_trade():
+    """课堂演示通常只有一名可用管理员，须与新交易的买卖双方保持独立。"""
+    user = require_verified_student()
+    if user["demo_verification"] and user["role"] == "admin":
+        raise ApiError(403, "DEMO_ADMIN_RESTRICTED", "演示管理员专用于管理和仲裁，请切换普通账号进行交易")
+    return user
+
+
 def require_admin():
     user = require_user()
     if user["role"] != "admin":

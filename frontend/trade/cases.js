@@ -9,7 +9,10 @@ const list = byId("case-list");
 const types = document.querySelectorAll("[data-kind]");
 const filter = byId("case-status");
 const feedback = byId("case-feedback");
-const labels = { refund: "取消并退款", takedown: "下架商品", dismiss: "驳回举报" };
+const labels = {
+  refund: "取消并退款", settle: "确认交付，结算给卖家", takedown: "举报成立，违规下架",
+  hide: "举报成立，隐藏商品", dismiss: "驳回举报",
+};
 const productStates = { on_sale: "在售", reserved: "已预订", offline: "已下架", sold: "已售出" };
 const params = new URLSearchParams(location.search);
 let kind = params.get("kind") === "report" ? "report" : "dispute";
@@ -43,15 +46,21 @@ function renderForm(item, type) {
   action.setAttribute("aria-label", "处理方式");
   action.required = true;
   action.add(new Option("选择处理方式", ""));
-  for (const key of [type === "dispute" ? "refund" : "takedown", "dismiss"]) {
-    const option = new Option(labelFor(type, key), key);
-    option.disabled = key === "takedown" && ["reserved", "sold"].includes(item.product_status);
-    action.add(option);
+  const delivered = Boolean(item.delivered_at);
+  const keepState = item.product_hidden || ["reserved", "sold"].includes(item.product_status);
+  const choices = type === "dispute" ? ["refund", delivered ? "settle" : "dismiss"]
+    : [keepState ? "hide" : "takedown", "dismiss"];
+  for (const key of choices) {
+    action.add(new Option(labelFor(type, key), key));
   }
   controls.append(action, submit);
   const hint = type === "dispute"
-    ? "处理说明对买卖双方可见。恢复交易会重新计时 48 小时，未设期限的历史订单除外。"
-    : "下架原因对卖家可见。已预订和已售出的商品无法直接下架。";
+    ? (delivered
+      ? "请核实实际交付和退货情况。结算后卖家收款，退款后商品保持下架。处理说明对双方可见。"
+      : "处理说明对买卖双方可见。恢复交易会重新计时 48 小时，未设期限的历史订单除外。")
+    : (item.product_hidden
+      ? "商品已被限制展示。请独立判断本次举报，确认成立会沿用原限制。"
+      : "举报成立会隐藏商品，处理原因对卖家可见。现有订单、余额和交易记录不变。");
   const error = element("p", "case-error", "");
   error.setAttribute("role", "status");
   form.append(text, element("p", "case-help", hint), controls, error);
@@ -93,18 +102,34 @@ function card(item, type) {
     ? `订单 #${item.order_id} · ${formatAmount(item.deal_price)} · 买家 ${item.buyer_nickname} · 卖家 ${item.seller_nickname}`
     : `商品 #${item.product_id} · ${productStates[item.product_status]} · 卖家 ${item.seller_nickname}`;
   left.append(date, title, element("p", "case-help", detail));
-  if (item.product_status !== "offline") {
+  if (item.product_hidden) {
+    left.append(element("p", "case-help", "商品已被平台限制展示"));
+    if (item.moderation_reason) left.append(element("p", "case-copy", item.moderation_reason));
+  } else if (item.product_status !== "offline") {
     const link = element("a", "text-link", "查看商品 ↗");
     link.href = tradeUrl("/market/product.html", { product_id: item.product_id });
     link.target = "_blank";
     link.rel = "noopener";
     left.append(link);
   }
+  if (dispute && item.delivered_at) {
+    left.append(element("p", "case-help", "卖家申报交付于 " + formatDateTime(item.delivered_at)));
+  }
   const who = dispute ? (item.reporter_role === "buyer" ? "买家" : "卖家") : item.reporter_nickname;
-  left.append(element("strong", "", who + "提交的说明"), element("p", "case-copy", item.reason));
+  const caption = item.reporter_role === "system" ? "交付后确认超时，系统转交人工" : who + "提交的说明";
+  left.append(element("strong", "", caption), element("p", "case-copy", item.reason));
+  if (dispute) {
+    for (const [label, statement] of [["买家", item.buyer_statement], ["卖家", item.seller_statement]]) {
+      if (statement) {
+        left.append(element("strong", "", label + "补充说明"), element("p", "case-copy", statement));
+      }
+    }
+  }
   wrap.append(left);
   if (item.status === "open") {
-    wrap.append(renderForm(item, type));
+    wrap.append(item.independent_admin === false
+      ? element("p", "case-resolution case-help", "你是本次事项的当事人，请交由其他管理员处理。")
+      : renderForm(item, type));
   } else {
     const right = element("div", "case-resolution", "");
     right.append(element("strong", "", labelFor(type, item.action)),

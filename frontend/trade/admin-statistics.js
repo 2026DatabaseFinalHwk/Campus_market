@@ -29,6 +29,7 @@ const dom = {
   today: document.getElementById("stat-today"),
   week: document.getElementById("stat-week"),
   month: document.getElementById("stat-month"),
+  rolling: document.getElementById("stat-rolling"),
   filterError: document.getElementById("stat-filter-error"),
   queryStatus: document.getElementById("stat-query-status"),
   completedOrders: document.getElementById("stat-completed-orders"),
@@ -185,7 +186,7 @@ function showFilterError(message) {
 
 function setBusy(busy) {
   state.busy = busy;
-  for (const button of [dom.query, dom.today, dom.week, dom.month]) {
+  for (const button of [dom.query, dom.today, dom.week, dom.rolling, dom.month]) {
     button.disabled = busy;
   }
   dom.query.textContent = busy ? "统计中…" : "查询";
@@ -558,6 +559,10 @@ function bindEvents() {
   dom.week.addEventListener("click", () => {
     const today = todayDate();
     applyQuickRange(addDays(today, -6), today);
+  });
+  dom.rolling.addEventListener("click", () => {
+    const today = todayDate();
+    applyQuickRange(addDays(today, -29), today);
   });
   dom.month.addEventListener("click", () => {
     const today = todayDate();

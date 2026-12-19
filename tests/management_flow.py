@@ -1,6 +1,7 @@
 """由 verify_backend.py 在随机隔离库中运行。每次创建独立的管理测试数据。"""
 import re
 from secrets import token_hex, token_urlsafe
+from unittest.mock import patch
 
 from werkzeug.security import generate_password_hash
 
@@ -124,4 +125,32 @@ def verify(app):
     api(buyer, f"/orders/{oid}/complete", {})
     api(admin, product + "/takedown", reason, 409)
     api(admin, f"/orders/{oid}/cancel", reason, 409)
+
+    # 在同一个随机库切换普通/课堂模式，验证管理员回避新交易，仍能处理原订单。
+    credit = {"user_id": admin_id, "amount": "10.00", "request_key": prefix + "-self"}
+    api(admin, "/admin/recharge", credit, 403)
+    expect(api(admin, "/wallet")["available_balance"], "0.00", "自充请求不入账")
+    api(admin, "/products", item, 403)
+    regular_pid = api(seller, "/products", {**item, "price": "1.00"}, 201)["product_id"]
+    new_order = {"product_id": regular_pid, "expected_price": "1.00", "request_key": prefix + "-admin"}
+    expect(api(admin, "/orders", new_order, 403)["code"], "DEMO_ADMIN_RESTRICTED", "演示管理员禁止下单")
+    with patch.dict(app.config, DEMO_VERIFICATION=False):
+        api(admin, "/admin/recharge", credit, 403)
+        legacy = api(admin, "/products", {**item, "price": "2.00"}, 201)["product_id"]
+        legacy_url = f"/products/{legacy}"
+        buy = {"product_id": legacy, "expected_price": "2.00", "request_key": prefix + "-legacy"}
+        active = api(buyer, "/orders", buy)["order_id"]
+    expect(api(buyer, "/orders", buy)["order_id"], active, "原请求可重试")
+    api(admin, f"/orders/{active}/cancel", {})
+    expect(api(buyer, legacy_url)["can_purchase"], False, "管理员旧商品暂停交易")
+    api(buyer, "/orders", {**buy, "request_key": prefix + "-new"}, 409)
+    api(admin, legacy_url, {"status": "offline"}, method="PATCH")
+    api(admin, legacy_url, {"status": "on_sale"}, 403, method="PATCH")
+    with patch.dict(app.config, DEMO_VERIFICATION=False):
+        api(admin, legacy_url, {"status": "on_sale"}, method="PATCH")
+        old = api(buyer, "/orders", {**buy, "request_key": prefix + "-new"})["order_id"]
+        api(buyer, f"/orders/{old}/complete", {})
+        old_purchase = api(admin, "/orders", new_order)["order_id"]
+    api(admin, f"/orders/{old_purchase}/complete", {})
+    expect(api(admin, "/wallet")["available_balance"], "1.00", "存量订单可结算")
     return count

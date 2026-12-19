@@ -77,7 +77,7 @@ def resume_user(user_id):
     return _update(_change_user, user_id, suspend=False)
 
 
-def moderate_product(cur, admin_id, product_id, reason, *, release=False):
+def moderate_product(cur, admin_id, product_id, reason, *, release=False, report=False):
     """管理员直接处理和举报处理共用此函数，由调用方校验权限并开启、提交事务。"""
     reason = validate_reason(reason)
     cur.execute("SELECT status, moderation_reason FROM products WHERE product_id=%s FOR UPDATE",
@@ -85,19 +85,25 @@ def moderate_product(cur, admin_id, product_id, reason, *, release=False):
     row = cur.fetchone()
     if not row:
         raise ApiError(404, "PRODUCT_NOT_FOUND", "找不到该商品")
-    if row["status"] not in ("on_sale", "offline"):
+    in_trade = row["status"] in ("reserved", "sold")
+    if in_trade and not (report or release):
         raise ApiError(409, "PRODUCT_IN_TRADE", "已预订或已售出的商品不能强制下架")
+    if report and row["moderation_reason"] is not None:
+        # 两位用户可举报同一商品。后一个工单单独结案，不覆盖原依据、重复通知或记账。
+        return {"product_id": product_id, **row}
     if (row["moderation_reason"] is not None) != release:
         raise ApiError(409, "MODERATION_CONFLICT", "商品处理状态已变化，请刷新后重试")
-    cur.execute("UPDATE products SET status='offline', moderation_reason=%s WHERE product_id=%s",
-                (None if release else reason, product_id))
+    # 举报影响公开展示。预订/已售商品的业务状态继续由原订单的结算或退款流程维护。
+    status = row["status"] if in_trade else "offline"
+    cur.execute("UPDATE products SET status=%s, moderation_reason=%s WHERE product_id=%s",
+                (status, None if release else reason, product_id))
     if not release:
         cur.execute("""
             UPDATE product_offers SET status='expired'
             WHERE product_id=%s AND status IN ('pending','accepted')
         """, (product_id,))
     record_admin_action(cur, admin_id, "release" if release else "takedown", reason, product_id=product_id)
-    return {"product_id": product_id, "status": "offline", "moderation_reason": None if release else reason}
+    return {"product_id": product_id, "status": status, "moderation_reason": None if release else reason}
 
 
 @trade_bp.post("/admin/products/<int:product_id>/takedown")
@@ -148,6 +154,8 @@ def _listing(fields, source, key, search, statuses, id_columns):
         items = cur.fetchall()
     for row in items:
         row["created_at"] = timestamp(row["created_at"])
+        if "delivered_at" in row:
+            row["delivered_at"] = timestamp(row["delivered_at"])
         for key in ("is_verified", "is_suspended"):
             if key in row:
                 row[key] = bool(int(row[key]))
@@ -186,13 +194,15 @@ def list_products():
 @trade_bp.get("/admin/orders")
 def list_orders():
     return _listing(
-        """o.order_id, o.product_id, o.product_title, o.status, o.created_at, o.deal_price,
+        """o.order_id, o.product_id, o.product_title, o.status, o.created_at, o.delivered_at, o.deal_price,
            o.buyer_id, b.nickname AS buyer_nickname, p.seller_id, s.nickname AS seller_nickname,
            pay.status AS payment_status, d.status AS dispute_status""",
         """orders o JOIN products p ON p.product_id=o.product_id
            JOIN users b ON b.user_id=o.buyer_id JOIN users s ON s.user_id=p.seller_id
            LEFT JOIN payments pay ON pay.order_id=o.order_id
-           LEFT JOIN order_disputes d ON d.order_id=o.order_id""",
+           LEFT JOIN order_disputes d ON d.dispute_id=(
+               SELECT MAX(dx.dispute_id) FROM order_disputes dx WHERE dx.order_id=o.order_id
+           )""",
         "o.order_id", ("o.product_title", "b.nickname", "s.nickname"),
         {"pending": "o.status='pending'", "cancelled": "o.status='cancelled'",
          "completed": "o.status='completed'"},

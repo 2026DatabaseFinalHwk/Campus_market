@@ -718,3 +718,14 @@
 #dispute #dispute-feedback {
   color: var(--danger);
 }
+
+#statement-form {
+  margin-top: 18px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  gap: 10px;
+}
+
+#statement-form p {
+  margin: 0;
+}

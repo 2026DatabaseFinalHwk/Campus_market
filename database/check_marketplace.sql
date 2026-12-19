@@ -146,10 +146,49 @@ WITH base_objects AS (
     WHERE table_schema=DATABASE() AND table_type='BASE TABLE' AND engine='InnoDB'
       AND table_name IN ('inquiry_threads','inquiry_messages','product_offers','order_message_reads',
           'product_reports','order_disputes','admin_actions')
+), final_objects AS (
+    SELECT
+        (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE()
+             AND table_name='products' AND column_name='campus' AND column_type='varchar(20)'
+             AND column_comment LIKE 'CM014 %') AS campus_fields,
+        (SELECT COUNT(*) FROM (
+            SELECT table_name,index_name FROM information_schema.statistics
+             WHERE table_schema=DATABASE() AND index_name IN ('idx_product_campus','idx_order_completed')
+             GROUP BY table_name,index_name
+             HAVING (table_name='products' AND index_name='idx_product_campus'
+                      AND GROUP_CONCAT(column_name ORDER BY seq_in_index)='status,campus,created_at,product_id')
+                 OR (table_name='orders' AND index_name='idx_order_completed'
+                      AND GROUP_CONCAT(column_name ORDER BY seq_in_index)='status,completed_at')
+        ) AS campus_keys) AS campus_indexes,
+        (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE()
+             AND column_comment LIKE 'CM015 %' AND (table_name,column_name) IN (
+                 ('orders','delivered_at'),('order_disputes','post_delivery'),('order_disputes','system_opened'),
+                 ('order_disputes','buyer_statement'),('order_disputes','seller_statement'))) AS fulfillment_fields,
+        (SELECT COUNT(*) FROM information_schema.table_constraints WHERE constraint_schema=DATABASE()
+             AND table_name='products' AND constraint_name='chk_product_visibility' AND enforced='YES') AS visibility_checks,
+        (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE()
+             AND table_name='product_reports' AND column_name='action' AND column_type LIKE '%''hide''%') AS report_fields,
+        (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE()
+             AND table_name='product_offers' AND column_name='status' AND column_type LIKE '%''withdrawn''%') AS withdrawal_fields,
+        (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()
+             AND table_name='notifications' AND table_type='BASE TABLE' AND engine='InnoDB'
+             AND table_comment LIKE 'CM017 %') AS notification_tables
+), final_triggers AS (
+    SELECT COUNT(CASE WHEN trigger_name='trg_products_legacy_campus' THEN 1 END) AS campus_triggers,
+           COUNT(CASE WHEN trigger_name='trg_orders_capture_delivery'
+                        AND action_statement LIKE '%p.campus%' THEN 1 END) AS capture_014,
+           COUNT(CASE WHEN trigger_name IN ('trg_fulfillment_order','trg_fulfillment_settle',
+                    'trg_fulfillment_ledger','trg_fulfillment_refund') THEN 1 END) AS fulfillment_triggers,
+           COUNT(CASE WHEN trigger_name='trg_keep_moderated_offline' THEN 1 END) AS report_triggers,
+           COUNT(CASE WHEN trigger_name IN ('trg_notify_purchase','trg_notify_order','trg_notify_credit',
+                    'trg_notify_report','trg_notify_dispute','trg_notify_resolution','trg_notify_moderation')
+                    THEN 1 END) AS notification_triggers
+      FROM information_schema.triggers WHERE trigger_schema=DATABASE()
 ), counts AS (
     SELECT *, procs_v2+triggers_v2+view_count AS logic_count
     FROM base_objects CROSS JOIN wallet_objects CROSS JOIN new_objects
         CROSS JOIN student_columns CROSS JOIN student_keys CROSS JOIN student_rules CROSS JOIN message_objects CROSS JOIN extension_objects CROSS JOIN extra_tables
+        CROSS JOIN final_objects CROSS JOIN final_triggers
 )
 SELECT CASE
     WHEN base_tables=8 AND core_count=8 AND procs_v1+triggers_v1+new_columns+logic_count=0 THEN 'NEED_003'
@@ -169,15 +208,25 @@ SELECT CASE
          AND valid_message_indexes=2 AND valid_message_fks=2 AND valid_message_fk_rules=2
          AND valid_message_checks=1 THEN CASE
         WHEN extra_count<>inbox_tables+protection_tables+admin_tables THEN 'CHECK_REQUIRED'
+        -- 014 替换订单快照触发器时若被中断，应直接续跑 014。
+        WHEN fields_009=14 AND delivery_triggers=1 AND campus_fields=1 AND purchase_v3=1
+             AND NOT EXISTS (SELECT 1 FROM information_schema.triggers
+                              WHERE trigger_schema=DATABASE() AND trigger_name='trg_orders_capture_delivery')
+             THEN 'NEED_014'
         WHEN fields_009<>14 OR delivery_triggers<>2 THEN 'NEED_009'
         WHEN inbox_tables<>4 THEN 'NEED_010'
         WHEN protection_tables<>2 OR protection_triggers<>2 THEN 'NEED_011'
         WHEN admin_tables<>1 OR admin_triggers<>1 THEN 'NEED_012'
         WHEN purchase_v3<>1 THEN 'NEED_013'
+        WHEN campus_fields+campus_triggers+capture_014+campus_indexes<>5 THEN 'NEED_014'
+        WHEN fulfillment_fields<>5 OR fulfillment_triggers<>4 THEN 'NEED_015'
+        WHEN visibility_checks+report_fields+report_triggers<>3 THEN 'NEED_016'
+        WHEN notification_tables+withdrawal_fields+notification_triggers<>9 THEN 'NEED_017'
         ELSE 'READY' END
     ELSE 'CHECK_REQUIRED'
-END AS stage, base_tables+extra_count AS base_tables, view_count AS views_found,
-    procs_v1+procs_v2 AS procedures_found, triggers_v1+triggers_v2+delivery_triggers+protection_triggers+admin_triggers AS triggers_found,
+END AS stage, base_tables+extra_count+notification_tables AS base_tables, view_count AS views_found,
+    procs_v1+procs_v2 AS procedures_found, triggers_v1+triggers_v2+delivery_triggers+protection_triggers+admin_triggers
+        +campus_triggers+fulfillment_triggers+report_triggers+notification_triggers AS triggers_found,
     valid_columns AS columns_v2, tag_checks, valid_student_fields AS columns_007,
     valid_student_indexes AS unique_007, enforced_checks AS checks_007
 FROM counts;
