@@ -1,0 +1,662 @@
+import {
+  IS_MOCK,
+  MOCK_SCENARIO,
+  createOrder,
+  getMe,
+  getProduct,
+  getWallet,
+} from "./trade-api.js";
+import {
+  initMockToolbar,
+  renderTradeNav,
+  tradeUrl,
+  verifyUrl,
+} from "./trade-shell.js";
+import {
+  amountToCents,
+  formatAmount,
+  formatSellerRating,
+  newRequestKey,
+  parsePositiveInteger,
+  paymentStatusLabel,
+  productStatusLabel,
+  safeImageUrl,
+} from "./trade-utils.js";
+
+const dom = {
+  loadingState: document.getElementById("loading-state"),
+  fatalState: document.getElementById("fatal-state"),
+  fatalTitle: document.getElementById("fatal-title"),
+  fatalMessage: document.getElementById("fatal-message"),
+  fatalPrimaryLink: document.getElementById("fatal-primary-link"),
+  fatalSecondaryLink: document.getElementById("fatal-secondary-link"),
+  fatalRetry: document.getElementById("fatal-retry"),
+  checkoutGrid: document.getElementById("checkout-grid"),
+  productImage: document.getElementById("product-image"),
+  productImagePlaceholder: document.getElementById(
+    "product-image-placeholder",
+  ),
+  productStatusBadge: document.getElementById("product-status-badge"),
+  productTitle: document.getElementById("product-title"),
+  productTag: document.getElementById("product-tag"),
+  productDescription: document.getElementById("product-description"),
+  productSeller: document.getElementById("product-seller"),
+  productRating: document.getElementById("product-rating"),
+  productId: document.getElementById("product-id"),
+  checkoutPrice: document.getElementById("checkout-price"),
+  walletBlock: document.getElementById("wallet-block"),
+  walletGateNote: document.getElementById("wallet-gate-note"),
+  walletAvailable: document.getElementById("wallet-available"),
+  walletFrozen: document.getElementById("wallet-frozen"),
+  balanceWarning: document.getElementById("balance-warning"),
+  checkoutActions: document.getElementById("checkout-actions"),
+  placeOrderButton: document.getElementById("place-order-button"),
+  placeOrderLabel: document.getElementById("place-order-label"),
+  submitHint: document.getElementById("submit-hint"),
+  orderFeedback: document.getElementById("order-feedback"),
+  feedbackTitle: document.getElementById("feedback-title"),
+  feedbackMessage: document.getElementById("feedback-message"),
+  feedbackNote: document.getElementById("feedback-note"),
+  verificationGate: document.getElementById("verification-gate"),
+  verifyLink: document.getElementById("verify-link"),
+  successPanel: document.getElementById("success-panel"),
+  successOrderId: document.getElementById("success-order-id"),
+  successDealPrice: document.getElementById("success-deal-price"),
+  successPaymentStatus: document.getElementById("success-payment-status"),
+  successWalletNote: document.getElementById("success-wallet-note"),
+  successWalletRetry: document.getElementById("success-wallet-retry"),
+  successOrdersLink: document.getElementById("success-orders-link"),
+  successWalletLink: document.getElementById("success-wallet-link"),
+};
+
+const params = new URLSearchParams(globalThis.location.search);
+const productId = parsePositiveInteger(params.get("product_id"));
+
+const state = {
+  me: null,
+  product: null,
+  wallet: null,
+  walletRefreshing: false,
+  walletRefreshFailed: false,
+  productRefreshing: false,
+  productCheckFailed: false,
+  requestKey: null,
+  submitting: false,
+  order: null,
+};
+
+function setView(view) {
+  dom.loadingState.hidden = view !== "loading";
+  dom.fatalState.hidden = view !== "fatal";
+  dom.checkoutGrid.hidden = view !== "checkout";
+}
+
+function hideFeedback() {
+  dom.orderFeedback.hidden = true;
+  dom.feedbackTitle.textContent = "";
+  dom.feedbackMessage.textContent = "";
+  dom.feedbackNote.textContent = "";
+  dom.orderFeedback.classList.remove("inline-alert--warning");
+  dom.orderFeedback.classList.add("inline-alert--danger");
+}
+
+function showFatal({ title, message, primaryHref, primaryLabel, secondary, retry }) {
+  dom.fatalTitle.textContent = title;
+  dom.fatalMessage.textContent = message;
+  dom.fatalPrimaryLink.href = primaryHref;
+  dom.fatalPrimaryLink.textContent = primaryLabel;
+
+  if (secondary) {
+    dom.fatalSecondaryLink.href = secondary.href;
+    dom.fatalSecondaryLink.textContent = secondary.label;
+    dom.fatalSecondaryLink.hidden = false;
+  } else {
+    dom.fatalSecondaryLink.hidden = true;
+  }
+
+  dom.fatalRetry.hidden = !retry;
+  setView("fatal");
+}
+
+function mockDemoLink() {
+  const url = new URL(globalThis.location.href);
+  url.searchParams.set("product_id", "101");
+  url.searchParams.set("scenario", MOCK_SCENARIO);
+  return url.pathname + url.search;
+}
+
+function renderProduct(product) {
+  const title = product.title || "未命名商品";
+  dom.productTitle.textContent = title;
+  dom.productDescription.textContent =
+    product.description || "卖家暂未填写商品描述。";
+  dom.productId.textContent = String(product.product_id ?? "—");
+  dom.productSeller.textContent =
+    product.seller_id !== null && product.seller_id !== undefined
+      ? `校园卖家 #${product.seller_id}`
+      : "校园卖家";
+  dom.productRating.textContent = formatSellerRating(
+    product.star_rating,
+    product.review_count,
+  );
+
+  if (product.listing_tag) {
+    dom.productTag.textContent = product.listing_tag;
+    dom.productTag.hidden = false;
+  } else {
+    dom.productTag.hidden = true;
+  }
+
+  const status = product.status || "offline";
+  dom.productStatusBadge.textContent = productStatusLabel(status);
+  dom.productStatusBadge.dataset.status = status;
+
+  dom.checkoutPrice.textContent = formatAmount(product.price);
+
+  const imageUrls = Array.isArray(product.image_urls)
+    ? product.image_urls
+    : [];
+  const imageUrl = imageUrls.map(safeImageUrl).find(Boolean) ?? null;
+
+  if (imageUrl) {
+    dom.productImage.src = imageUrl;
+    dom.productImage.alt = `${title} 商品图片`;
+    dom.productImage.hidden = false;
+    dom.productImagePlaceholder.hidden = true;
+  } else {
+    dom.productImage.hidden = true;
+    dom.productImage.removeAttribute("src");
+    dom.productImage.alt = "";
+    dom.productImagePlaceholder.hidden = false;
+  }
+}
+
+function renderWallet(wallet = state.wallet) {
+  if (!wallet) {
+    const placeholder = state.walletRefreshing ? "刷新中…" : "—";
+    dom.walletAvailable.textContent = placeholder;
+    dom.walletFrozen.textContent = placeholder;
+    dom.balanceWarning.hidden = true;
+    return;
+  }
+
+  dom.walletAvailable.textContent = formatAmount(wallet.available_balance);
+  dom.walletFrozen.textContent = formatAmount(wallet.frozen_balance);
+
+  const availableCents = amountToCents(wallet.available_balance);
+  const priceCents = amountToCents(state.product?.price);
+  const insufficient =
+    !state.order &&
+    !state.walletRefreshing &&
+    !state.productCheckFailed &&
+    state.product?.status === "on_sale" &&
+    availableCents !== null &&
+    priceCents !== null &&
+    availableCents < priceCents;
+
+  dom.balanceWarning.hidden = !insufficient;
+}
+
+function updateSubmitState() {
+  const product = state.product;
+  let label = "确认下单并冻结款项";
+
+  if (state.productRefreshing) {
+    label = "正在核对商品信息…";
+  } else if (state.submitting) {
+    label = "正在冻结款项…";
+  } else if (state.order) {
+    label = "下单成功";
+  } else if (state.productCheckFailed) {
+    label = "请刷新页面核对商品";
+  } else if (product && product.status !== "on_sale") {
+    label = `商品${productStatusLabel(product.status)}，无法下单`;
+  } else if (product?.price) {
+    label = `确认下单并冻结 ${formatAmount(product.price)}`;
+  }
+
+  dom.placeOrderLabel.textContent = label;
+  dom.placeOrderButton.disabled = Boolean(
+    state.submitting ||
+      state.productRefreshing ||
+      state.productCheckFailed ||
+      state.order ||
+      !state.me?.is_verified ||
+      product?.status !== "on_sale" ||
+      !state.requestKey,
+  );
+
+  if (state.productRefreshing) {
+    dom.submitHint.textContent = "正在重新读取商品的最新价格和状态，请稍候。";
+  } else if (state.productCheckFailed) {
+    dom.submitHint.textContent = "暂时无法确认商品的最新状态，请刷新页面后再试。";
+  } else if (state.submitting) {
+    dom.submitHint.textContent = "正在提交，请勿关闭或刷新页面。";
+  } else if (product && product.status !== "on_sale") {
+    dom.submitHint.textContent = "该商品当前不可购买，请返回商品详情重新查看。";
+  } else {
+    dom.submitHint.textContent =
+      "点击即表示确认以当前页面价格购买，并同意先行冻结款项。";
+  }
+}
+
+function showVerificationGate() {
+  dom.checkoutActions.hidden = true;
+  dom.successPanel.hidden = true;
+  dom.verificationGate.hidden = false;
+  dom.walletBlock.hidden = true;
+  dom.walletGateNote.hidden = false;
+  dom.balanceWarning.hidden = true;
+  dom.verifyLink.href = verifyUrl();
+  hideFeedback();
+}
+
+function showReadyState() {
+  dom.verificationGate.hidden = true;
+  dom.successPanel.hidden = true;
+  dom.checkoutActions.hidden = false;
+  dom.walletBlock.hidden = false;
+  dom.walletGateNote.hidden = true;
+  updateSubmitState();
+}
+
+function showOrderSuccess(order) {
+  dom.checkoutActions.hidden = true;
+  dom.verificationGate.hidden = true;
+  dom.successPanel.hidden = false;
+
+  dom.successOrderId.textContent = `#${order.order_id}`;
+  dom.successDealPrice.textContent = formatAmount(state.product?.price);
+  dom.successPaymentStatus.textContent = `${paymentStatusLabel(
+    order.payment_status,
+  )} · 等待交付`;
+
+  dom.successOrdersLink.href = tradeUrl("/trade/orders.html", {
+    side: "buyer",
+  });
+  dom.successWalletLink.href = tradeUrl("/trade/wallet.html");
+
+  renderSuccessWalletNote();
+}
+
+function renderSuccessWalletNote() {
+  if (state.walletRefreshFailed) {
+    dom.successWalletNote.textContent =
+      "订单已创建，但余额刷新失败。订单结果不受影响，请重新刷新余额核对。";
+  } else if (state.walletRefreshing || !state.wallet) {
+    dom.successWalletNote.textContent = "正在刷新余额…";
+  } else {
+    dom.successWalletNote.textContent = `余额已更新：可用 ${formatAmount(
+      state.wallet.available_balance,
+    )}，冻结 ${formatAmount(state.wallet.frozen_balance)}。`;
+  }
+
+  dom.successWalletRetry.hidden = !state.walletRefreshFailed;
+  dom.successWalletRetry.disabled = state.walletRefreshing;
+}
+
+function isVerificationRequired(error) {
+  return (
+    error?.status === 403 &&
+    error?.code === "STUDENT_VERIFICATION_REQUIRED"
+  );
+}
+
+function showFatalForLoadError(error) {
+  if (error?.status === 401) {
+    showFatal({
+      title: "请先登录",
+      message: "登录后才能继续结算。登录后请重新打开这个商品的结算页。",
+      primaryHref: "/",
+      primaryLabel: "返回登录入口",
+    });
+    return;
+  }
+
+  if (error?.status === 404) {
+    showFatal({
+      title: "商品不存在",
+      message: "没有找到这个商品，可能已被删除或编号有误。",
+      primaryHref: "/",
+      primaryLabel: "返回集市",
+      secondary: IS_MOCK
+        ? { href: mockDemoLink(), label: "打开模拟商品 101" }
+        : null,
+    });
+    return;
+  }
+
+  if (error?.status === 0) {
+    showFatal({
+      title: "无法读取数据",
+      message: "请检查网络或本地预览服务后重试。",
+      primaryHref: "/",
+      primaryLabel: "返回集市",
+      retry: true,
+    });
+    return;
+  }
+
+  showFatal({
+    title: "结算页加载失败",
+    message: "暂时无法读取商品或钱包信息，请稍后重试。",
+    primaryHref: "/",
+    primaryLabel: "返回集市",
+    retry: true,
+  });
+}
+
+function showOrderFeedback({ title, message, note, tone = "danger" }) {
+  dom.orderFeedback.classList.toggle("inline-alert--warning", tone === "warning");
+  dom.orderFeedback.classList.toggle("inline-alert--danger", tone !== "warning");
+  dom.feedbackTitle.textContent = title;
+  dom.feedbackMessage.textContent = message;
+  dom.feedbackNote.textContent = note;
+  dom.orderFeedback.hidden = false;
+}
+
+function showOrderError(error) {
+  let title = "下单未完成";
+  let message = error?.message || "请稍后重试。";
+  let note = "本次请求未返回成功结果，请确认订单状态后再决定是否重试。";
+  let tone = "danger";
+
+  if (error?.status === 0) {
+    title = "网络异常";
+    message = "没有收到下单结果。";
+    note =
+      "再次提交会沿用同一请求标识，不会重复冻结；如长时间未恢复，请先核对订单或联系管理员。";
+  } else if (error?.code === "INSUFFICIENT_BALANCE") {
+    title = "余额不足";
+    note = "本次请求被拒绝，未创建订单，也未冻结款项。管理员充值后可重新提交。";
+  } else if (error?.code === "PRICE_CHANGED") {
+    title = "价格已变化";
+    note = "请刷新页面核对最新价格后重新确认，不会按旧价格扣款。";
+  } else if (error?.code === "PRODUCT_NOT_AVAILABLE") {
+    title = "商品已不可购买";
+    note = "请返回商品详情查看最新状态。";
+    tone = "warning";
+  } else if (error?.status >= 500) {
+    title = "下单结果未确认";
+    message = "服务暂时不可用，暂时无法确认是否已创建订单。";
+    note =
+      "再次提交会沿用同一请求标识，不会重复冻结；请谨慎核对订单状态。";
+  } else if (error?.code === "REQUEST_KEY_CONFLICT") {
+    title = "请求标识冲突";
+    note = "请刷新页面后重新发起购买。";
+  }
+
+  showOrderFeedback({ title, message, note, tone });
+}
+
+async function refreshWallet() {
+  const wallet = await getWallet();
+  if (
+    !wallet ||
+    amountToCents(wallet.available_balance) === null ||
+    amountToCents(wallet.frozen_balance) === null
+  ) {
+    throw Error("钱包数据格式不正确");
+  }
+  state.wallet = wallet;
+  renderWallet(wallet);
+  return wallet;
+}
+
+async function retrySuccessWalletRefresh() {
+  if (state.walletRefreshing || !state.order) {
+    return;
+  }
+
+  state.wallet = null;
+  state.walletRefreshing = true;
+  state.walletRefreshFailed = false;
+  renderWallet();
+  renderSuccessWalletNote();
+
+  try {
+    await refreshWallet();
+  } catch {
+    state.walletRefreshFailed = true;
+  } finally {
+    state.walletRefreshing = false;
+    renderWallet();
+    renderSuccessWalletNote();
+  }
+}
+
+async function refreshWalletAfterFailure() {
+  try {
+    await refreshWallet();
+  } catch {
+    // 下单失败已经给出提示，余额刷新失败不覆盖原提示。
+  }
+}
+
+async function refreshProductAfterConflict(error) {
+  const previousPrice = state.product?.price;
+  state.productRefreshing = true;
+  state.productCheckFailed = false;
+  state.requestKey = null;
+  updateSubmitState();
+
+  try {
+    const freshProduct = await getProduct(productId);
+    state.product = freshProduct;
+    renderProduct(freshProduct);
+
+    if (freshProduct.status === "on_sale") {
+      state.requestKey = newRequestKey();
+      if (error?.code === "PRICE_CHANGED") {
+        const priceChanged =
+          amountToCents(previousPrice) !== amountToCents(freshProduct.price);
+        showOrderFeedback({
+          title: priceChanged ? "价格已更新" : "商品信息已更新",
+          message: priceChanged
+            ? `商品价格已从 ${formatAmount(previousPrice)} 调整为 ${formatAmount(freshProduct.price)}，请核对后再次确认下单。`
+            : "商品信息已更新，请核对最新价格后再次确认下单。",
+          note: "再次确认会使用新的请求编号，并按最新价格冻结款项。",
+          tone: "warning",
+        });
+      } else {
+        showOrderFeedback({
+          title: "商品状态已更新",
+          message: "商品当前仍在售，请核对后再次确认下单。",
+          note: "再次确认会使用新的请求编号。",
+          tone: "warning",
+        });
+      }
+    } else {
+      showOrderFeedback({
+        title: "商品已不可购买",
+        message: `商品当前${productStatusLabel(freshProduct.status)}，无法继续下单。`,
+        note: "请返回商品详情查看最新状态。",
+        tone: "warning",
+      });
+    }
+
+    if (state.wallet) {
+      renderWallet(state.wallet);
+    }
+  } catch {
+    state.productCheckFailed = true;
+    showOrderFeedback({
+      title: "无法核对最新商品信息",
+      message: "暂时无法读取商品的最新价格和状态，请刷新页面后再试。",
+      note: "为避免按旧价格下单，当前按钮已停用。",
+      tone: "warning",
+    });
+  } finally {
+    state.productRefreshing = false;
+    updateSubmitState();
+  }
+}
+
+async function loadInitialData() {
+  const [meResult, productResult] = await Promise.allSettled([
+    getMe(),
+    getProduct(productId),
+  ]);
+
+  if (meResult.status === "rejected") {
+    throw meResult.reason;
+  }
+
+  state.me = meResult.value;
+  renderTradeNav({ me: state.me, activePage: "" });
+
+  if (productResult.status === "rejected") {
+    throw productResult.reason;
+  }
+  state.product = productResult.value;
+
+  renderProduct(state.product);
+
+  if (!state.me.is_verified) {
+    showVerificationGate();
+    setView("checkout");
+    return;
+  }
+
+  try {
+    await refreshWallet();
+  } catch (error) {
+    if (isVerificationRequired(error)) {
+      state.me.is_verified = false;
+      renderTradeNav({ me: state.me, activePage: "" });
+      showVerificationGate();
+      setView("checkout");
+      return;
+    }
+    throw error;
+  }
+
+  state.requestKey = newRequestKey();
+  showReadyState();
+  setView("checkout");
+}
+
+async function handlePlaceOrder() {
+  if (
+    state.submitting ||
+    state.order ||
+    !state.me?.is_verified ||
+    state.product?.status !== "on_sale" ||
+    !state.requestKey
+  ) {
+    return;
+  }
+
+  hideFeedback();
+  state.submitting = true;
+  updateSubmitState();
+
+  try {
+    const order = await createOrder({
+      product_id: state.product.product_id,
+      expected_price: state.product.price,
+      request_key: state.requestKey,
+    });
+
+    state.order = order;
+    state.requestKey = null;
+
+    // 后端下单成功后商品会转为已预订，先同步当前页展示。
+    state.product = { ...state.product, status: "reserved" };
+    state.wallet = null;
+    state.walletRefreshing = true;
+    state.walletRefreshFailed = false;
+    renderProduct(state.product);
+    renderWallet();
+    showOrderSuccess(order);
+
+    try {
+      await refreshWallet();
+    } catch {
+      state.walletRefreshFailed = true;
+    } finally {
+      state.walletRefreshing = false;
+      renderWallet();
+      renderSuccessWalletNote();
+    }
+  } catch (error) {
+    if (isVerificationRequired(error)) {
+      state.me = { ...state.me, is_verified: false };
+      renderTradeNav({ me: state.me, activePage: "" });
+      showVerificationGate();
+      return;
+    }
+
+    if (error?.status === 401) {
+      showFatalForLoadError(error);
+      return;
+    }
+
+    if (
+      error?.code === "PRICE_CHANGED" ||
+      error?.code === "PRODUCT_NOT_AVAILABLE"
+    ) {
+      showOrderFeedback({
+        title: "正在核对商品信息",
+        message: "商品价格或状态可能已变化，正在重新读取最新信息。",
+        note: "核对完成前不会再次提交订单，请稍候。",
+        tone: "warning",
+      });
+      await refreshProductAfterConflict(error);
+    } else {
+      showOrderError(error);
+
+      if (error?.status === 409) {
+        await refreshWalletAfterFailure();
+      }
+
+      if (error?.status >= 400 && error?.status < 500) {
+        // 明确的业务拒绝没有创建订单；下一次尝试属于新的购买操作。
+        state.requestKey = newRequestKey();
+      }
+    }
+  } finally {
+    state.submitting = false;
+    updateSubmitState();
+  }
+}
+
+function init() {
+  dom.fatalRetry.addEventListener("click", () => {
+    globalThis.location.reload();
+  });
+  dom.placeOrderButton.addEventListener("click", () => {
+    handlePlaceOrder();
+  });
+  dom.successWalletRetry.addEventListener("click", () => {
+    retrySuccessWalletRefresh();
+  });
+
+  initMockToolbar();
+
+  if (!productId) {
+    showFatal({
+      title: "缺少商品编号",
+      message: "请从商品详情页点击购买进入结算，链接中应包含有效的 product_id。",
+      primaryHref: "/",
+      primaryLabel: "返回集市",
+      secondary: IS_MOCK
+        ? { href: mockDemoLink(), label: "打开模拟商品 101" }
+        : null,
+    });
+    return;
+  }
+
+  loadInitialData().catch((error) => {
+    if (isVerificationRequired(error)) {
+      state.me = { ...state.me, is_verified: false };
+      renderTradeNav({ me: state.me, activePage: "" });
+      showVerificationGate();
+      setView("checkout");
+      return;
+    }
+    showFatalForLoadError(error);
+  });
+}
+
+init();

@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>管理员充值 · Campus_market</title>
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./trade.css" />
+    <link rel="stylesheet" href="./admin.css" />
+    <script type="module" src="./admin-recharge.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">跳到主要内容</a>
+
+    <header class="site-header">
+      <div class="site-header__inner">
+        <a class="brand" href="/" aria-label="Campus_market 校园二手集市首页">
+          <span class="brand__mark" aria-hidden="true">CM</span>
+          <span class="brand__text">
+            <span class="brand__name">Campus_market</span>
+            <span class="brand__sub">校园二手集市</span>
+          </span>
+        </a>
+        <nav class="header-nav" aria-label="快捷导航">
+          <a href="/">返回集市</a>
+          <span class="header-chip">交易中心</span>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main-content" class="page-shell">
+      <section
+        id="mock-toolbar"
+        class="mock-toolbar"
+        aria-label="模拟数据场景"
+        hidden
+      ></section>
+
+      <div class="page-heading">
+        <p class="eyebrow">管理员 · 模拟钱包</p>
+        <h1>管理员充值</h1>
+        <p class="page-lead">
+          向已认证用户的模拟钱包发放余额。网络重试或刷新后再次提交会沿用同一请求标识，不会重复到账。
+        </p>
+      </div>
+
+      <nav
+        id="trade-nav"
+        class="trade-tabs"
+        aria-label="交易中心导航"
+        hidden
+      ></nav>
+
+      <section
+        id="admin-loading"
+        class="state-panel page-content"
+        aria-live="polite"
+      >
+        <span class="loading-spinner" aria-hidden="true"></span>
+        <p>正在确认管理员身份…</p>
+      </section>
+
+      <section
+        id="admin-fatal"
+        class="state-panel state-panel--fatal page-content"
+        role="alert"
+        hidden
+      >
+        <p class="eyebrow">充值页面暂时不可用</p>
+        <h2 id="admin-fatal-title"></h2>
+        <p id="admin-fatal-message" class="state-panel__message"></p>
+        <div class="state-panel__actions">
+          <a
+            id="admin-fatal-primary"
+            class="button button--primary"
+            href="/"
+          >返回集市</a>
+          <a
+            id="admin-fatal-secondary"
+            class="button button--ghost"
+            href="/"
+            hidden
+          ></a>
+          <button
+            id="admin-fatal-retry"
+            class="button button--ghost"
+            type="button"
+            hidden
+          >重新加载</button>
+        </div>
+      </section>
+
+      <section id="admin-denied" class="card gate-card page-content" hidden>
+        <span class="gate-icon" aria-hidden="true">管</span>
+        <p class="eyebrow">无权限访问</p>
+        <h2>只有管理员可以发放模拟余额</h2>
+        <p>
+          当前账号没有管理员权限。普通用户可以查看自己的钱包和订单，但不能给自己或他人充值。
+        </p>
+        <a
+          id="admin-denied-wallet"
+          class="button button--primary"
+          href="./wallet.html"
+        >返回我的钱包</a>
+        <a class="text-link" href="/">返回集市</a>
+      </section>
+
+      <div id="admin-view" class="admin-layout page-content" hidden>
+        <div class="section-stack">
+          <section class="card admin-form-card">
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">发放模拟余额</p>
+                <h2>填写充值信息</h2>
+                <p>收款用户必须已通过校园邮箱认证；充值金额最多两位小数。</p>
+              </div>
+              <span class="status-pill status-pill--success">管理员</span>
+            </div>
+
+            <form id="recharge-form" class="form-stack admin-form" novalidate>
+              <div class="form-field">
+                <label for="recharge-user-id">
+                  收款用户编号 <span class="required">*</span>
+                </label>
+                <input
+                  id="recharge-user-id"
+                  class="text-input"
+                  name="user_id"
+                  type="text"
+                  inputmode="numeric"
+                  autocomplete="off"
+                  placeholder="例如：1"
+                  aria-describedby="recharge-user-hint"
+                />
+                <p id="recharge-user-hint" class="form-hint">
+                  目前接口没有用户搜索功能，需要手动填写 user_id。收款用户必须已完成认证。
+                </p>
+              </div>
+
+              <div class="form-field">
+                <label for="recharge-amount">
+                  充值金额（元） <span class="required">*</span>
+                </label>
+                <input
+                  id="recharge-amount"
+                  class="text-input"
+                  name="amount"
+                  type="text"
+                  inputmode="decimal"
+                  autocomplete="off"
+                  placeholder="例如：100.00"
+                  aria-describedby="recharge-amount-hint"
+                />
+                <p id="recharge-amount-hint" class="form-hint">
+                  金额必须大于 0，最多两位小数。提交时会转换为两位小数字符串。
+                </p>
+              </div>
+
+              <div class="form-field">
+                <label for="recharge-remark">充值备注（选填）</label>
+                <input
+                  id="recharge-remark"
+                  class="text-input"
+                  name="remark"
+                  type="text"
+                  autocomplete="off"
+                  maxlength="255"
+                  placeholder="例如：数据库课程演示充值"
+                />
+                <p class="form-hint">
+                  备注会写入流水，便于核对资金来源；最多 255 个字符。
+                </p>
+              </div>
+
+              <p
+                id="recharge-form-message"
+                class="form-message"
+                role="alert"
+                hidden
+              ></p>
+
+              <button
+                id="recharge-submit"
+                class="button button--primary button--block"
+                type="submit"
+              >发放模拟余额</button>
+              <p class="submit-hint">
+                每次重新填写后提交都会生成新的请求标识；网络或服务异常后再次提交会沿用原标识。
+              </p>
+            </form>
+
+            <section
+              id="recharge-result"
+              class="success-panel"
+              role="status"
+              aria-live="polite"
+              hidden
+            >
+              <span class="success-icon" aria-hidden="true">✓</span>
+              <p class="eyebrow">充值成功</p>
+              <h2>模拟余额已发放</h2>
+              <p class="success-lead">
+                收款用户的钱包可用余额已增加。请以流水编号核对本次充值。
+              </p>
+              <dl class="receipt">
+                <div>
+                  <dt>流水编号</dt>
+                  <dd id="recharge-result-tx"></dd>
+                </div>
+                <div>
+                  <dt>收款用户</dt>
+                  <dd id="recharge-result-user"></dd>
+                </div>
+                <div>
+                  <dt>充值金额</dt>
+                  <dd id="recharge-result-amount"></dd>
+                </div>
+                <div>
+                  <dt>收款后可用余额</dt>
+                  <dd id="recharge-result-available"></dd>
+                </div>
+                <div>
+                  <dt>冻结余额</dt>
+                  <dd id="recharge-result-frozen"></dd>
+                </div>
+              </dl>
+            </section>
+          </section>
+        </div>
+
+        <aside class="section-stack">
+          <section class="card admin-rules-card">
+            <p class="eyebrow">充值规则</p>
+            <h2>发放前请确认</h2>
+            <ul class="rule-list">
+              <li>只有管理员可以发放模拟余额。</li>
+              <li>收款用户必须已完成校园邮箱认证。</li>
+              <li>金额必须大于 0，最多两位小数。</li>
+              <li>相同请求标识和参数重复提交只到账一次。</li>
+              <li>充值只增加收款用户的可用余额。</li>
+            </ul>
+          </section>
+
+          <section id="admin-mock-hint" class="card admin-mock-card" hidden>
+            <p class="eyebrow">模拟提示</p>
+            <h2>可用的测试用户</h2>
+            <ul class="mock-user-list">
+              <li>
+                <strong>#1 小林</strong>
+                <span>已认证买家</span>
+              </li>
+              <li>
+                <strong>#2 小周</strong>
+                <span>已认证买家</span>
+              </li>
+              <li>
+                <strong>#3 阿杰</strong>
+                <span>已认证卖家</span>
+              </li>
+              <li>
+                <strong>#4 小满</strong>
+                <span>未认证，充值会被拒绝</span>
+              </li>
+            </ul>
+            <p class="form-hint">该提示只在模拟数据模式下显示，正式联调时不出现。</p>
+          </section>
+        </aside>
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      数据库课程项目 · 只是模拟余额，不涉及真实充值、提现或第三方支付。
+    </footer>
+  </body>
+</html>

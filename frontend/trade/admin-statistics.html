@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>交易统计 · Campus_market</title>
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./trade.css" />
+    <link rel="stylesheet" href="./admin.css" />
+    <script src="./vendor/echarts.min.js"></script>
+    <script type="module" src="./admin-statistics.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">跳到主要内容</a>
+
+    <header class="site-header">
+      <div class="site-header__inner">
+        <a class="brand" href="/" aria-label="Campus_market 校园二手集市首页">
+          <span class="brand__mark" aria-hidden="true">CM</span>
+          <span class="brand__text">
+            <span class="brand__name">Campus_market</span>
+            <span class="brand__sub">校园二手集市</span>
+          </span>
+        </a>
+        <nav class="header-nav" aria-label="快捷导航">
+          <a href="/">返回集市</a>
+          <span class="header-chip">交易中心</span>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main-content" class="page-shell">
+      <section
+        id="mock-toolbar"
+        class="mock-toolbar"
+        aria-label="模拟数据场景"
+        hidden
+      ></section>
+
+      <div class="page-heading">
+        <p class="eyebrow">管理员 · 交易数据</p>
+        <h1>交易统计</h1>
+        <p class="page-lead">
+          按完成日期查看已完成订单数和成交额。充值、取消和未完成订单不计入统计。
+        </p>
+      </div>
+
+      <nav
+        id="trade-nav"
+        class="trade-tabs"
+        aria-label="交易中心导航"
+        hidden
+      ></nav>
+
+      <section
+        id="stat-loading"
+        class="state-panel page-content"
+        aria-live="polite"
+      >
+        <span class="loading-spinner" aria-hidden="true"></span>
+        <p>正在确认管理员身份并读取统计…</p>
+      </section>
+
+      <section
+        id="stat-fatal"
+        class="state-panel state-panel--fatal page-content"
+        role="alert"
+        hidden
+      >
+        <p class="eyebrow">统计页面暂时不可用</p>
+        <h2 id="stat-fatal-title"></h2>
+        <p id="stat-fatal-message" class="state-panel__message"></p>
+        <div class="state-panel__actions">
+          <a
+            id="stat-fatal-primary"
+            class="button button--primary"
+            href="/"
+          >返回集市</a>
+          <a
+            id="stat-fatal-secondary"
+            class="button button--ghost"
+            href="/"
+            hidden
+          ></a>
+          <button
+            id="stat-fatal-retry"
+            class="button button--ghost"
+            type="button"
+            hidden
+          >重新加载</button>
+        </div>
+      </section>
+
+      <section id="stat-denied" class="card gate-card page-content" hidden>
+        <span class="gate-icon" aria-hidden="true">管</span>
+        <p class="eyebrow">无权限访问</p>
+        <h2>只有管理员可以查看交易统计</h2>
+        <p>
+          当前账号没有管理员权限。交易统计只统计全站已完成订单，不包含个人钱包余额。
+        </p>
+        <a
+          id="stat-denied-wallet"
+          class="button button--primary"
+          href="./wallet.html"
+        >返回我的钱包</a>
+        <a class="text-link" href="/">返回集市</a>
+      </section>
+
+      <div id="stat-view" class="page-content stat-view" hidden>
+        <section class="card stat-filter-card" aria-labelledby="stat-filter-title">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">筛选</p>
+              <h2 id="stat-filter-title">选择统计区间</h2>
+              <p>起止日期均包含在内；按订单完成日期统计。</p>
+            </div>
+          </div>
+
+          <form id="stat-filter-form" class="stat-filter-form" novalidate>
+            <div class="form-field">
+              <label for="stat-start-date">开始日期</label>
+              <input
+                id="stat-start-date"
+                class="text-input"
+                type="date"
+                name="start_date"
+              />
+            </div>
+            <div class="form-field">
+              <label for="stat-end-date">结束日期</label>
+              <input
+                id="stat-end-date"
+                class="text-input"
+                type="date"
+                name="end_date"
+              />
+            </div>
+            <div class="stat-filter-actions">
+              <button
+                id="stat-query"
+                class="button button--primary"
+                type="submit"
+              >查询</button>
+              <button
+                id="stat-today"
+                class="button button--ghost button--sm"
+                type="button"
+              >今日</button>
+              <button
+                id="stat-week"
+                class="button button--ghost button--sm"
+                type="button"
+              >近 7 天</button>
+              <button
+                id="stat-month"
+                class="button button--ghost button--sm"
+                type="button"
+              >本月</button>
+            </div>
+          </form>
+
+          <p
+            id="stat-filter-error"
+            class="form-message"
+            role="alert"
+            hidden
+          ></p>
+          <p id="stat-query-status" class="form-hint" aria-live="polite"></p>
+        </section>
+
+        <section class="stat-kpi-grid" aria-live="polite">
+          <article class="card stat-kpi">
+            <span class="stat-kpi__label">完成订单数</span>
+            <strong id="stat-completed-orders">—</strong>
+            <p id="stat-range-label"></p>
+          </article>
+          <article class="card stat-kpi">
+            <span class="stat-kpi__label">成交额</span>
+            <strong id="stat-turnover">—</strong>
+            <p>仅汇总已完成订单的成交价（deal_price）</p>
+          </article>
+        </section>
+
+        <section class="card stat-chart-card" aria-labelledby="stat-chart-title">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">趋势</p>
+              <h2 id="stat-chart-title">近 7 天完成订单</h2>
+              <p id="stat-chart-range">统计截至结束日期的最近 7 个自然日，含结束日期。</p>
+            </div>
+          </div>
+
+          <div
+            id="stat-chart"
+            class="stat-chart"
+            role="img"
+            aria-label="近 7 天完成订单数和成交额趋势图"
+          ></div>
+          <p
+            id="stat-chart-fallback"
+            class="inline-alert inline-alert--warning"
+            hidden
+          >
+            图表组件未能加载，请查看下方的按日明细。
+          </p>
+
+          <div class="stat-daily-wrap">
+            <h3>近 7 天按日明细</h3>
+            <div class="stat-table-scroll">
+              <table class="stat-table">
+                <thead>
+                  <tr>
+                    <th scope="col">日期</th>
+                    <th scope="col">完成订单数</th>
+                    <th scope="col">成交额</th>
+                  </tr>
+                </thead>
+                <tbody id="stat-daily-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      数据库课程项目 · 只是模拟余额，不涉及真实充值、提现或第三方支付。
+    </footer>
+  </body>
+</html>

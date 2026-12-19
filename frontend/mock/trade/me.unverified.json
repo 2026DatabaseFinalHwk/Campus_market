@@ -1,0 +1,9 @@
+{
+  "user_id": 1,
+  "username": "buyer",
+  "nickname": "小林",
+  "role": "user",
+  "is_verified": false,
+  "verification_method": null,
+  "verified_at": null
+}

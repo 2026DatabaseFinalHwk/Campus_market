@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>我的钱包 · Campus_market</title>
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./trade.css" />
+    <link rel="stylesheet" href="./wallet.css" />
+    <script type="module" src="./wallet.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">跳到主要内容</a>
+
+    <header class="site-header">
+      <div class="site-header__inner">
+        <a class="brand" href="/" aria-label="Campus_market 校园二手集市首页">
+          <span class="brand__mark" aria-hidden="true">CM</span>
+          <span class="brand__text">
+            <span class="brand__name">Campus_market</span>
+            <span class="brand__sub">校园二手集市</span>
+          </span>
+        </a>
+        <nav class="header-nav" aria-label="快捷导航">
+          <a href="/">返回集市</a>
+          <span class="header-chip">交易中心</span>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main-content" class="page-shell">
+      <section
+        id="mock-toolbar"
+        class="mock-toolbar"
+        aria-label="模拟数据场景"
+        hidden
+      ></section>
+
+      <div class="page-heading">
+        <p class="eyebrow">交易中心</p>
+        <h1>我的钱包</h1>
+        <p class="page-lead">
+          查看可用余额、冻结余额和每一笔资金变动。模拟余额由管理员发放，不能提现或兑换。
+        </p>
+      </div>
+
+      <nav
+        id="trade-nav"
+        class="trade-tabs"
+        aria-label="交易中心导航"
+        hidden
+      ></nav>
+
+      <section
+        id="wallet-loading"
+        class="state-panel page-content"
+        aria-live="polite"
+      >
+        <span class="loading-spinner" aria-hidden="true"></span>
+        <p>正在读取钱包与流水…</p>
+      </section>
+
+      <section
+        id="wallet-fatal"
+        class="state-panel state-panel--fatal page-content"
+        role="alert"
+        hidden
+      >
+        <p class="eyebrow">钱包暂时不可用</p>
+        <h2 id="wallet-fatal-title"></h2>
+        <p id="wallet-fatal-message" class="state-panel__message"></p>
+        <div class="state-panel__actions">
+          <a
+            id="wallet-fatal-primary"
+            class="button button--primary"
+            href="/"
+          >返回集市</a>
+          <a
+            id="wallet-fatal-secondary"
+            class="button button--ghost"
+            href="/"
+            hidden
+          ></a>
+          <button
+            id="wallet-fatal-retry"
+            class="button button--ghost"
+            type="button"
+            hidden
+          >重新加载</button>
+        </div>
+      </section>
+
+      <section id="wallet-gate" class="card gate-card page-content" hidden>
+        <span class="gate-icon" aria-hidden="true">验</span>
+        <p class="eyebrow">需要认证</p>
+        <h2>完成校园邮箱认证后查看钱包</h2>
+        <p>
+          未认证账号不能查看个人钱包和资金流水。认证完成后回到本页，页面会重新读取余额。
+        </p>
+        <a
+          id="wallet-verify-link"
+          class="button button--primary"
+          href="/market/verify.html"
+        >去完成认证</a>
+        <a class="text-link" href="/">先返回集市</a>
+      </section>
+
+      <div id="wallet-view" class="wallet-layout page-content" hidden>
+        <section class="card wallet-hero" aria-labelledby="wallet-overview-title">
+          <div class="wallet-hero__head">
+            <div>
+              <p class="eyebrow">模拟余额</p>
+              <h2 id="wallet-overview-title">余额总览</h2>
+            </div>
+            <button
+              id="refresh-wallet"
+              class="button button--ghost button--sm"
+              type="button"
+            >刷新</button>
+          </div>
+
+          <div class="wallet-balance-grid">
+            <div class="wallet-balance wallet-balance--available">
+              <span>可用余额</span>
+              <strong id="wallet-available">—</strong>
+              <p>可用于下单冻结，下单时先转为冻结余额。</p>
+            </div>
+            <div class="wallet-balance wallet-balance--frozen">
+              <span>冻结余额</span>
+              <strong id="wallet-frozen">—</strong>
+              <p>对应待交付订单；确认收货结算，取消后原路解冻。</p>
+            </div>
+          </div>
+
+          <p class="wallet-hero__note">
+            资金只在管理员充值、下单冻结、确认结算和取消解冻时变动，不涉及真实支付。
+          </p>
+        </section>
+
+        <section class="card wallet-ledger" aria-labelledby="wallet-ledger-title">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">资金流水</p>
+              <h2 id="wallet-ledger-title">余额变动记录</h2>
+              <p id="wallet-ledger-summary">正在读取…</p>
+            </div>
+          </div>
+
+          <div
+            id="wallet-transactions-error"
+            class="inline-alert inline-alert--danger"
+            role="alert"
+            hidden
+          >
+            <strong id="wallet-tx-error-title"></strong>
+            <p id="wallet-tx-error-message"></p>
+          </div>
+
+          <div
+            id="wallet-transactions"
+            class="ledger-list"
+            aria-live="polite"
+          ></div>
+
+          <nav
+            id="wallet-pagination"
+            class="pagination"
+            aria-label="流水分页"
+            hidden
+          >
+            <button
+              id="wallet-prev"
+              class="button button--ghost button--sm"
+              type="button"
+            >上一页</button>
+            <span id="wallet-page-info" class="pagination__info"></span>
+            <button
+              id="wallet-next"
+              class="button button--ghost button--sm"
+              type="button"
+            >下一页</button>
+          </nav>
+        </section>
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      数据库课程项目 · 只是模拟余额，不涉及真实充值、提现或第三方支付。
+    </footer>
+  </body>
+</html>

@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>我的订单 · Campus_market</title>
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./trade.css" />
+    <link rel="stylesheet" href="./orders.css" />
+    <script type="module" src="./orders.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">跳到主要内容</a>
+
+    <header class="site-header">
+      <div class="site-header__inner">
+        <a class="brand" href="/" aria-label="Campus_market 校园二手集市首页">
+          <span class="brand__mark" aria-hidden="true">CM</span>
+          <span class="brand__text">
+            <span class="brand__name">Campus_market</span>
+            <span class="brand__sub">校园二手集市</span>
+          </span>
+        </a>
+        <nav class="header-nav" aria-label="快捷导航">
+          <a href="/">返回集市</a>
+          <span class="header-chip">交易中心</span>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main-content" class="page-shell">
+      <section
+        id="mock-toolbar"
+        class="mock-toolbar"
+        aria-label="模拟数据场景"
+        hidden
+      ></section>
+
+      <div class="page-heading">
+        <p class="eyebrow">交易中心</p>
+        <h1>我的订单</h1>
+        <p class="page-lead">
+          买入和卖出的交易都在这里。进入订单详情可以确认收货、取消待交付订单和评价。
+        </p>
+      </div>
+
+      <nav
+        id="trade-nav"
+        class="trade-tabs"
+        aria-label="交易中心导航"
+        hidden
+      ></nav>
+
+      <section
+        id="orders-loading"
+        class="state-panel page-content"
+        aria-live="polite"
+      >
+        <span class="loading-spinner" aria-hidden="true"></span>
+        <p>正在读取订单…</p>
+      </section>
+
+      <section
+        id="orders-fatal"
+        class="state-panel state-panel--fatal page-content"
+        role="alert"
+        hidden
+      >
+        <p class="eyebrow">订单暂时不可用</p>
+        <h2 id="orders-fatal-title"></h2>
+        <p id="orders-fatal-message" class="state-panel__message"></p>
+        <div class="state-panel__actions">
+          <a
+            id="orders-fatal-primary"
+            class="button button--primary"
+            href="/"
+          >返回集市</a>
+          <a
+            id="orders-fatal-secondary"
+            class="button button--ghost"
+            href="/"
+            hidden
+          ></a>
+          <button
+            id="orders-fatal-retry"
+            class="button button--ghost"
+            type="button"
+            hidden
+          >重新加载</button>
+        </div>
+      </section>
+
+      <section id="orders-view" class="page-content" hidden>
+        <div class="orders-toolbar">
+          <div class="segmented" role="tablist" aria-label="订单角色">
+            <button
+              id="tab-buyer"
+              class="segment"
+              type="button"
+              role="tab"
+              aria-selected="true"
+              aria-controls="orders-panel"
+              data-side="buyer"
+            >我买到的</button>
+            <button
+              id="tab-seller"
+              class="segment"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              aria-controls="orders-panel"
+              data-side="seller"
+            >我卖出的</button>
+          </div>
+
+          <div class="orders-toolbar__meta">
+            <span id="orders-total" class="muted-text"></span>
+            <button
+              id="refresh-orders"
+              class="button button--ghost button--sm"
+              type="button"
+            >刷新</button>
+          </div>
+        </div>
+
+        <div
+          id="orders-panel"
+          role="tabpanel"
+          aria-live="polite"
+          aria-label="订单列表"
+        >
+          <div id="orders-list" class="order-list"></div>
+        </div>
+
+        <nav
+          id="orders-pagination"
+          class="pagination"
+          aria-label="订单分页"
+          hidden
+        >
+          <button
+            id="orders-prev"
+            class="button button--ghost button--sm"
+            type="button"
+          >上一页</button>
+          <span id="orders-page-info" class="pagination__info"></span>
+          <button
+            id="orders-next"
+            class="button button--ghost button--sm"
+            type="button"
+          >下一页</button>
+        </nav>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      数据库课程项目 · 只是模拟余额，不涉及真实充值、提现或第三方支付。
+    </footer>
+  </body>
+</html>

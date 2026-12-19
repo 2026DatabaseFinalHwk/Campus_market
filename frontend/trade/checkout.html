@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>确认结算 · Campus_market</title>
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./trade.css" />
+    <script type="module" src="./checkout.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">跳到主要内容</a>
+
+    <header class="site-header">
+      <div class="site-header__inner">
+        <a class="brand" href="/" aria-label="Campus_market 校园二手集市首页">
+          <span class="brand__mark" aria-hidden="true">CM</span>
+          <span class="brand__text">
+            <span class="brand__name">Campus_market</span>
+            <span class="brand__sub">校园二手集市</span>
+          </span>
+        </a>
+        <nav class="header-nav" aria-label="快捷导航">
+          <a href="/">返回集市</a>
+          <span class="header-chip">交易中心</span>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main-content" class="page-shell">
+      <section
+        id="mock-toolbar"
+        class="mock-toolbar"
+        aria-label="模拟数据场景"
+        hidden
+      ></section>
+
+      <div class="page-heading">
+        <p class="eyebrow">交易流程 · 第一步</p>
+        <h1>确认结算</h1>
+        <p class="page-lead">
+          核对商品与金额，确认后系统会冻结相应余额，等待线下交付。
+        </p>
+      </div>
+
+      <nav
+        id="trade-nav"
+        class="trade-tabs"
+        aria-label="交易中心导航"
+        hidden
+      ></nav>
+
+      <section id="loading-state" class="state-panel" aria-live="polite">
+        <span class="loading-spinner" aria-hidden="true"></span>
+        <p>正在读取商品与钱包信息…</p>
+      </section>
+
+      <section
+        id="fatal-state"
+        class="state-panel state-panel--fatal"
+        role="alert"
+        hidden
+      >
+        <p class="eyebrow">无法继续结算</p>
+        <h2 id="fatal-title"></h2>
+        <p id="fatal-message" class="state-panel__message"></p>
+        <div class="state-panel__actions">
+          <a
+            id="fatal-primary-link"
+            class="button button--primary"
+            href="/"
+          >返回集市</a>
+          <a
+            id="fatal-secondary-link"
+            class="button button--ghost"
+            href="/"
+            hidden
+          >打开示例商品</a>
+          <button
+            id="fatal-retry"
+            class="button button--ghost"
+            type="button"
+            hidden
+          >重新加载</button>
+        </div>
+      </section>
+
+      <div id="checkout-grid" class="checkout-grid" hidden>
+        <article class="card product-card" aria-labelledby="product-title">
+          <div class="product-media">
+            <img id="product-image" alt="" hidden />
+            <div id="product-image-placeholder" class="product-media__placeholder">
+              <span class="placeholder-mark" aria-hidden="true">CM</span>
+              <span>暂无商品图片</span>
+            </div>
+            <span id="product-status-badge" class="status-badge"></span>
+          </div>
+
+          <div class="product-body">
+            <div class="product-title-row">
+              <h2 id="product-title"></h2>
+              <span id="product-tag" class="tag" hidden></span>
+            </div>
+            <p id="product-description" class="product-description"></p>
+
+            <dl class="fact-list">
+              <div class="fact">
+                <dt>卖家</dt>
+                <dd id="product-seller"></dd>
+              </div>
+              <div class="fact">
+                <dt>卖家评价</dt>
+                <dd id="product-rating"></dd>
+              </div>
+              <div class="fact">
+                <dt>商品编号</dt>
+                <dd id="product-id"></dd>
+              </div>
+            </dl>
+
+            <div class="delivery-note">
+              <span class="delivery-note__label">交付约定</span>
+              <p>本站只处理下单冻结与确认结算，买卖双方自行约定线下交付。</p>
+            </div>
+          </div>
+        </article>
+
+        <aside class="summary-column" aria-label="付款摘要">
+          <section class="card summary-card">
+            <div class="summary-header">
+              <div>
+                <p class="eyebrow">付款摘要</p>
+                <h2>本次应付</h2>
+              </div>
+              <span class="summary-tag">模拟余额</span>
+            </div>
+
+            <div class="amount-row">
+              <div>
+                <span class="amount-label">商品价格</span>
+                <p id="checkout-price" class="checkout-price"></p>
+              </div>
+              <span class="amount-note">以下单时确认价为准</span>
+            </div>
+
+            <div class="divider"></div>
+
+            <div id="wallet-block" class="wallet-block">
+              <div class="wallet-head">
+                <span>我的钱包</span>
+                <span class="wallet-caption">可用 / 冻结</span>
+              </div>
+              <div class="wallet-grid">
+                <div class="wallet-stat">
+                  <span>可用余额</span>
+                  <strong id="wallet-available">—</strong>
+                </div>
+                <div class="wallet-stat">
+                  <span>冻结余额</span>
+                  <strong id="wallet-frozen">—</strong>
+                </div>
+              </div>
+            </div>
+
+            <p id="wallet-gate-note" class="wallet-gate-note" hidden>
+              完成校园邮箱认证后可查看钱包余额。
+            </p>
+
+            <div
+              id="balance-warning"
+              class="inline-alert inline-alert--warning"
+              hidden
+            >
+              <strong>可用余额不足</strong>
+              <span>当前可用余额低于商品价格，提交后以服务端校验结果为准。</span>
+            </div>
+
+            <p class="freeze-rule">
+              下单后金额会先冻结；确认收货后结算给卖家，确认前取消则原路解冻。
+            </p>
+
+            <div id="checkout-actions">
+              <button
+                id="place-order-button"
+                class="button button--primary button--block"
+                type="button"
+              >
+                <span id="place-order-label">确认下单并冻结款项</span>
+              </button>
+              <p id="submit-hint" class="submit-hint">
+                点击即表示确认以当前页面价格购买，并同意先行冻结款项。
+              </p>
+
+              <div
+                id="order-feedback"
+                class="inline-alert inline-alert--danger"
+                role="alert"
+                aria-live="assertive"
+                hidden
+              >
+                <strong id="feedback-title"></strong>
+                <p id="feedback-message"></p>
+                <p id="feedback-note" class="feedback-note"></p>
+              </div>
+            </div>
+
+            <div id="verification-gate" class="verification-gate" hidden>
+              <span class="gate-icon" aria-hidden="true">验</span>
+              <h3>先完成校园邮箱认证</h3>
+              <p>
+                认证后才能下单并查看钱包余额。认证后回到本页时，页面会重新读取价格，仍需你再次确认。
+              </p>
+              <a
+                id="verify-link"
+                class="button button--primary button--block"
+                href="/market/verify.html"
+              >去完成认证</a>
+              <a class="text-link" href="/">先返回集市</a>
+            </div>
+
+            <div
+              id="success-panel"
+              class="success-panel"
+              role="status"
+              aria-live="polite"
+              hidden
+            >
+              <span class="success-icon" aria-hidden="true">✓</span>
+              <p class="eyebrow">下单成功</p>
+              <h2>款项已冻结，等待交付</h2>
+              <p class="success-lead">
+                请与卖家约定线下交付。验收后在订单中确认收货；确认前取消会原路解冻。
+              </p>
+
+              <dl class="receipt">
+                <div>
+                  <dt>订单编号</dt>
+                  <dd id="success-order-id"></dd>
+                </div>
+                <div>
+                  <dt>成交金额</dt>
+                  <dd id="success-deal-price"></dd>
+                </div>
+                <div>
+                  <dt>支付状态</dt>
+                  <dd id="success-payment-status"></dd>
+                </div>
+              </dl>
+
+              <p id="success-wallet-note" class="success-wallet-note"></p>
+
+              <div class="success-actions">
+                <a
+                  id="success-orders-link"
+                  class="button button--primary button--block"
+                  href="./orders.html?side=buyer"
+                >查看我的订单</a>
+                <button
+                  id="success-wallet-retry"
+                  class="button button--ghost button--block"
+                  type="button"
+                  hidden
+                >重新刷新余额</button>
+                <a
+                  id="success-wallet-link"
+                  class="text-link"
+                  href="./wallet.html"
+                >查看钱包余额</a>
+              </div>
+            </div>
+          </section>
+
+          <section class="card flow-card" aria-labelledby="flow-title">
+            <p class="eyebrow">资金怎么走</p>
+            <h2 id="flow-title">下单后会发生什么</h2>
+            <ol class="flow-list">
+              <li>
+                <span aria-hidden="true">1</span>
+                <div>
+                  <strong>下单冻结</strong>
+                  <p>余额从可用转为冻结，商品标记为已预订。</p>
+                </div>
+              </li>
+              <li>
+                <span aria-hidden="true">2</span>
+                <div>
+                  <strong>线下交付</strong>
+                  <p>与卖家约定地点验货，完成交接。</p>
+                </div>
+              </li>
+              <li>
+                <span aria-hidden="true">3</span>
+                <div>
+                  <strong>确认收货</strong>
+                  <p>冻结款项结算给卖家；确认前取消则原路解冻。</p>
+                </div>
+              </li>
+            </ol>
+          </section>
+        </aside>
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      数据库课程项目 · 只是模拟余额，不涉及真实充值、提现或第三方支付。
+    </footer>
+  </body>
+</html>

@@ -1,0 +1,262 @@
+.admin-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(290px, 0.88fr);
+  align-items: start;
+  gap: 20px;
+}
+
+.admin-form-card,
+.admin-rules-card,
+.admin-mock-card {
+  padding: 24px;
+}
+
+.admin-form {
+  margin-top: 20px;
+}
+
+.admin-form .submit-hint {
+  margin-left: 0;
+  margin-right: 0;
+  text-align: left;
+}
+
+.admin-form-card .success-panel {
+  margin-top: 24px;
+}
+
+.admin-rules-card h2,
+.admin-mock-card h2 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 22px;
+  line-height: 1.25;
+}
+
+.rule-list {
+  margin: 16px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 11px;
+  list-style: none;
+}
+
+.rule-list li {
+  position: relative;
+  padding-left: 21px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.rule-list li::before {
+  content: "✓";
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.mock-user-list {
+  margin: 15px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+  list-style: none;
+}
+
+.mock-user-list li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 11px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.42);
+  font-size: 12px;
+}
+
+.mock-user-list span {
+  color: var(--muted);
+  font-size: 11px;
+  text-align: right;
+}
+
+.admin-mock-card .form-hint {
+  margin-top: 12px;
+}
+
+/* 交易统计 */
+.stat-view {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+
+.stat-filter-card {
+  padding: 24px;
+}
+
+.stat-filter-form {
+  margin-top: 18px;
+  display: grid;
+  grid-template-columns: minmax(160px, 0.75fr) minmax(160px, 0.75fr) auto;
+  align-items: end;
+  gap: 14px;
+}
+
+.stat-filter-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.stat-filter-card > .form-message,
+.stat-filter-card > #stat-query-status {
+  margin-top: 10px;
+}
+
+.stat-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.stat-kpi {
+  padding: 22px 24px;
+}
+
+.stat-kpi__label {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.stat-kpi strong {
+  display: block;
+  margin-top: 5px;
+  font-family: var(--font-serif);
+  font-size: clamp(34px, 4vw, 44px);
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.stat-kpi:nth-child(2) strong {
+  color: var(--brand-dark);
+}
+
+.stat-kpi p {
+  margin: 9px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.stat-chart-card {
+  padding: 24px;
+}
+
+.stat-chart {
+  width: 100%;
+  height: 350px;
+  margin-top: 8px;
+}
+
+.stat-chart-card .inline-alert {
+  margin-top: 18px;
+}
+
+.stat-daily-wrap {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.stat-daily-wrap h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.stat-table-scroll {
+  margin-top: 10px;
+  overflow-x: auto;
+}
+
+.stat-table {
+  width: 100%;
+  min-width: 420px;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.stat-table th,
+.stat-table td {
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.stat-table th {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.stat-table th:nth-child(n + 2),
+.stat-table td:nth-child(n + 2) {
+  text-align: right;
+}
+
+.stat-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.stat-table td:first-child {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 900px) {
+  .admin-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .admin-form-card,
+  .admin-rules-card,
+  .admin-mock-card,
+  .stat-filter-card,
+  .stat-chart-card,
+  .stat-kpi {
+    padding: 20px;
+  }
+
+  .admin-form-card .panel-heading .status-pill {
+    order: -1;
+  }
+
+  .stat-filter-form {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+  }
+
+  .stat-filter-actions .button {
+    flex: 1 1 110px;
+  }
+
+  .stat-kpi-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stat-chart {
+    height: 300px;
+  }
+}
