@@ -1,3 +1,7 @@
+import { progressLabel } from "./order-progress.js";
+import { requestJson } from "./trade-http.js";
+import { IS_MOCK } from "./trade-api.js";
+import { mountMessages } from "./messages.js";
 import {
   cancelOrder,
   completeOrder,
@@ -8,6 +12,7 @@ import {
 } from "./trade-api.js";
 import {
   initMockToolbar,
+  loginUrl,
   renderTradeNav,
   tradeUrl,
   verifyUrl,
@@ -41,10 +46,20 @@ const dom = {
   statusPill: document.getElementById("order-status-pill"),
   price: document.getElementById("order-price"),
   paymentPill: document.getElementById("order-payment-pill"),
-  role: document.getElementById("order-role"),
-  counterpart: document.getElementById("order-counterpart"),
-  created: document.getElementById("order-created"),
-  terminal: document.getElementById("order-terminal"),
+  back: document.getElementById("order-back"),
+  timeline: document.getElementById("order-timeline"),
+  campus: document.getElementById("order-campus"),
+  meetup: document.getElementById("order-meetup"),
+  category: document.getElementById("order-category"),
+  note: document.getElementById("order-snapshot-note"),
+  deadline: document.getElementById("order-deadline"),
+  dispute: document.getElementById("dispute"),
+  disputeHeading: document.getElementById("dispute-heading"),
+  disputeEntry: document.getElementById("dispute-entry"),
+  disputeDetails: document.getElementById("dispute-details"),
+  disputeForm: document.getElementById("dispute-form"),
+  disputeReason: document.getElementById("dispute-reason"),
+  disputeFeedback: document.getElementById("dispute-feedback"),
   productId: document.getElementById("order-product-id"),
   buyer: document.getElementById("order-buyer"),
   seller: document.getElementById("order-seller"),
@@ -142,8 +157,8 @@ function showPageError(error) {
     showFatal({
       title: "请先登录",
       message: "登录后才能查看订单详情。",
-      primaryHref: "/",
-      primaryLabel: "返回登录入口",
+      primaryHref: loginUrl(),
+      primaryLabel: "去登录",
     });
     return;
   }
@@ -247,17 +262,56 @@ function isSeller() {
   return currentRole() === "seller";
 }
 
-function personLabel(name, id) {
-  if (name && id !== null && id !== undefined) {
-    return `${name}（#${id}）`;
+function personLabel(name, own) {
+  return (name || "未设置昵称") + (own ? "（我）" : "");
+}
+
+function renderTimeline(order) {
+  const actors = { buyer: "买家", seller: "卖家", admin: "管理员", system: "系统" };
+  const actions = { pending: "提交订单", completed: "确认收货", cancelled: "取消订单" };
+  // 模拟数据和部分历史订单只有时间字段，缺失的操作人不做推测。
+  const events = [...(order.timeline || [])];
+  if (!events.length || events[0].status !== "pending") {
+    events.unshift({ status: "pending", changed_at: order.created_at });
   }
-  if (name) {
-    return name;
+  if (events.at(-1).status !== order.status) {
+    events.push({
+      status: order.status,
+      changed_at: order.completed_at || order.cancelled_at,
+    });
   }
-  if (id !== null && id !== undefined) {
-    return `#${id}`;
+
+  if (order.dispute) {
+    const dispute = order.dispute;
+    // 只受理待交付交易，所以申请与裁定都排在提交和最终结算之间。
+    events.splice(1, 0, {
+      status: "disputed", actor_role: dispute.reporter_role,
+      changed_at: dispute.created_at, label: "申请介入",
+    });
+    if (dispute.resolved_at) {
+      events.splice(2, 0, {
+        status: "resolved", actor_role: "admin", changed_at: dispute.resolved_at,
+        label: dispute.action === "refund" ? "同意退款" : "恢复交易",
+      });
+    }
   }
-  return "—";
+  dom.timeline.replaceChildren();
+  for (const event of events) {
+    const item = createElement("li", "order-event");
+    item.dataset.status = event.status;
+    const actor = actors[event.actor_role] || "";
+    const action = event.actor_role === "system" && event.status === "cancelled"
+      ? "超时取消订单" : event.label || actions[event.status] || orderStatusLabel(event.status);
+    const label = createElement("span", "order-event__label", actor + action);
+    item.append(label);
+    if (event.changed_at) {
+      const date = createElement("time", "order-event__time", formatDateTime(event.changed_at));
+      date.dateTime = event.changed_at;
+      item.append(date);
+    }
+    dom.timeline.append(item);
+  }
+  dom.timeline.lastElementChild.setAttribute("aria-current", "step");
 }
 
 function setPill(element, status, label) {
@@ -285,7 +339,7 @@ function renderSummary() {
   setPill(
     dom.statusPill,
     order.status,
-    orderStatusLabel(order.status),
+    progressLabel(order),
   );
   dom.price.textContent = formatAmount(order.deal_price);
   setPill(
@@ -294,41 +348,32 @@ function renderSummary() {
     paymentStatusLabel(order.payment_status),
   );
 
-  const role = currentRole();
-  dom.role.textContent =
-    role === "buyer" ? "我是买家" : role === "seller" ? "我是卖家" : "无法确认";
-
-  if (role === "buyer") {
-    dom.counterpart.textContent = personLabel(order.seller_nickname, order.seller_id);
-  } else if (role === "seller") {
-    dom.counterpart.textContent = personLabel(order.buyer_nickname, order.buyer_id);
-  } else {
-    dom.counterpart.textContent = "—";
-  }
-
-  dom.created.textContent = formatDateTime(order.created_at);
-  if (order.status === "completed") {
-    dom.terminal.textContent = order.completed_at
-      ? `完成于 ${formatDateTime(order.completed_at)}`
-      : "已完成";
-  } else if (order.status === "cancelled") {
-    dom.terminal.textContent = order.cancelled_at
-      ? `取消于 ${formatDateTime(order.cancelled_at)}`
-      : "已取消";
-  } else {
-    dom.terminal.textContent = "—";
-  }
-
+  dom.back.href = tradeUrl("/trade/orders.html", {
+    side: currentRole() || sideHint,
+    status: params.get("status"),
+    page: parsePositiveInteger(params.get("page")),
+  });
+  dom.campus.textContent = order.campus || "未标注";
+  dom.category.textContent = order.category_name || "未标注";
+  dom.meetup.textContent = order.meetup_location || "双方协商";
+  dom.note.textContent = order.category_snapshot && order.meetup_snapshot
+    ? "商品标题、标签、成交价和面交资料取自交易快照，具体交付时间和地点请双方确认。"
+    : "标题、标签和成交价取自交易快照。未保存的分类或面交信息参考当前商品资料。";
+  renderTimeline(order);
   dom.productId.textContent =
     order.product_id !== null && order.product_id !== undefined
       ? String(order.product_id)
       : "—";
-  dom.buyer.textContent = personLabel(order.buyer_nickname, order.buyer_id);
-  dom.seller.textContent = personLabel(order.seller_nickname, order.seller_id);
+  dom.buyer.textContent = personLabel(order.buyer_nickname, isBuyer());
+  dom.seller.textContent = personLabel(order.seller_nickname, isSeller());
 
-  if (order.status === "pending" && order.payment_status === "held") {
+  if (order.dispute?.status === "open") {
+    dom.paymentNote.textContent = "争议处理中，款项暂时冻结。暂停确认收货和取消订单。";
+  } else if (order.expiry_due) {
+    dom.paymentNote.textContent = "已超过交付期限。系统将取消订单，退回冻结款项。";
+  } else if (order.status === "pending" && order.payment_status === "held") {
     dom.paymentNote.textContent =
-      "成交价已冻结在买家钱包中，确认收货后结算给卖家；确认前取消则原路解冻。";
+      "款项已冻结。买家确认收货后卖家到账，确认前取消则退回买家钱包。";
   } else if (
     order.status === "completed" &&
     order.payment_status === "settled"
@@ -340,7 +385,7 @@ function renderSummary() {
   ) {
     dom.paymentNote.textContent = "冻结款项已解冻，退回买家可用余额。";
   } else {
-    dom.paymentNote.textContent = "—";
+    dom.paymentNote.textContent = "暂无支付记录。";
   }
 }
 
@@ -382,11 +427,24 @@ function renderActionCard() {
   const amount = formatAmount(order.deal_price);
   dom.actionButtons.replaceChildren();
 
-  if (order.status === "pending") {
+  const disputed = order.dispute?.status === "open";
+  dom.deadline.hidden = disputed || order.expiry_due || order.status !== "pending" || !order.expires_at;
+  if (!dom.deadline.hidden) {
+    dom.deadline.textContent = `请于 ${formatDateTime(order.expires_at)} 前完成面交并确认收货。超时将自动取消，冻结款项退回买家。`;
+  }
+  if (disputed) {
+    dom.actionTitle.textContent = "等待管理员处理";
+    dom.actionText.textContent = "交付倒计时已暂停。双方仍可在面交留言中沟通，请等待处理结果。";
+    dom.actionButtons.append(makeActionButton("刷新处理结果", "button--ghost", initializeAfterMe));
+  } else if (order.expiry_due) {
+    dom.actionTitle.textContent = "等待系统退款";
+    dom.actionText.textContent = "订单已超时，请勿继续交付。退款完成后可在钱包查看明细。";
+    dom.actionButtons.append(makeActionButton("刷新订单状态", "button--ghost", initializeAfterMe));
+  } else if (order.status === "pending") {
     if (role === "buyer") {
       dom.actionTitle.textContent = "等待线下交付";
       dom.actionText.textContent =
-        "请与卖家约定交付。收到商品并验收后再确认收货，冻结款项才会结算给卖家；确认前可取消订单。";
+        `请与卖家${order.seller_nickname || ""}约好时间和地点。当面核对商品和成色，验收无误再确认收货。确认前可取消订单。`;
       dom.actionButtons.append(
         makeActionButton("确认收货", "button--primary", handleComplete),
         makeActionButton("取消订单", "button--danger-ghost", handleCancel),
@@ -394,7 +452,7 @@ function renderActionCard() {
     } else if (role === "seller") {
       dom.actionTitle.textContent = "等待买家确认收货";
       dom.actionText.textContent =
-        "请与买家约定交付。买家确认收货后货款到账；在买家确认前，你可以取消这笔订单。";
+        `请与买家${order.buyer_nickname || ""}约好时间和地点。交付后提醒买家当面验收并确认收货，款项随即到账。`;
       dom.actionButtons.append(
         makeActionButton("取消订单", "button--danger-ghost", handleCancel),
       );
@@ -407,7 +465,9 @@ function renderActionCard() {
     dom.actionTitle.textContent = "交易已完成";
     dom.actionText.textContent =
       role === "buyer"
-        ? "款项已结算给卖家。交易完成后可以评价卖家，每笔订单只能评价一次。"
+        ? order.reviewed
+          ? "你已经评价了这笔交易，可在下方查看评价内容。"
+          : "买家确认收货后可以评价卖家，每笔订单只能评价一次。"
         : "买家已经确认收货，冻结款项已结算，交易完成。";
     if (role === "buyer" && order.reviewed !== true) {
       const button = createElement("button", "button button--ghost button--block", "写评价");
@@ -422,8 +482,8 @@ function renderActionCard() {
     dom.actionTitle.textContent = "订单已取消";
     dom.actionText.textContent =
       role === "buyer"
-        ? `冻结的 ${amount} 已解冻回可用余额，商品已恢复在售。`
-        : "订单已取消，买家冻结的款项已解冻，商品已恢复在售。";
+        ? `冻结的 ${amount} 已退回可用余额。若仍想购买，请回集市查看商品状态。`
+        : "无需继续交付。买家冻结的款项已解冻，可在我的发布中查看商品状态。";
   } else {
     dom.actionTitle.textContent = "订单状态待确认";
     dom.actionText.textContent = "当前状态无法执行订单操作，请刷新后重试。";
@@ -872,8 +932,58 @@ async function loadWallet() {
   renderWallet();
 }
 
+function renderDispute(order) {
+  const dispute = order.dispute;
+  dom.dispute.hidden = IS_MOCK || order.expiry_due || (!dispute && (order.status !== "pending" || order.payment_status !== "held"));
+  dom.disputeEntry.hidden = Boolean(dispute);
+  dom.disputeDetails.replaceChildren();
+  if (!dispute) return;
+  dom.disputeHeading.textContent = dispute.status === "open" ? "争议处理中" : "争议已处理";
+  const role = dispute.reporter_role === "buyer" ? "买家" : "卖家";
+  dom.disputeDetails.append(
+    createElement("strong", "", role + "提出的争议"),
+    createElement("p", "", dispute.reason),
+  );
+  if (dispute.resolution) {
+    dom.disputeDetails.append(
+      createElement("strong", "", dispute.action === "refund" ? "管理员同意退款" : "管理员恢复交易"),
+      createElement("p", "", dispute.resolution),
+    );
+  }
+}
+
+async function submitDispute(event) {
+  event.preventDefault();
+  if (state.actionBusy) return;
+  const reason = dom.disputeReason.value.trim();
+  if (!reason) {
+    dom.disputeFeedback.textContent = "请填写争议原因。";
+    return;
+  }
+  state.actionBusy = true;
+  const submit = dom.disputeForm.querySelector("button");
+  submit.disabled = true;
+  dom.disputeFeedback.textContent = "正在提交…";
+  renderActionCard();
+  try {
+    await requestJson(`/api/orders/${orderId}/disputes`, { method: "POST", body: { reason } });
+    dom.disputeForm.reset();
+    dom.disputeFeedback.textContent = "";
+    await initializeAfterMe();
+  } catch (error) {
+    dom.disputeFeedback.textContent = error.message || "提交失败，请刷新订单后重试。";
+    if (error.status === 409) await initializeAfterMe();
+  } finally {
+    state.actionBusy = false;
+    submit.disabled = false;
+    renderActionCard();
+  }
+}
+
 function renderOrderView() {
+  renderDispute(state.order);
   renderSummary();
+  mountMessages(state.order);
   renderActionCard();
   renderReviewSection();
   renderWallet();
@@ -1070,6 +1180,7 @@ function handleCancel() {
 }
 
 function bindEvents() {
+  dom.disputeForm.addEventListener("submit", submitDispute);
   dom.fatalRetry.addEventListener("click", () => {
     globalThis.location.reload();
   });

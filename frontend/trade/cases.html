@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>争议与举报 · Campus_market</title>
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./trade.css" />
+    <link rel="stylesheet" href="./report.css" />
+    <script type="module" src="./cases.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">跳到主要内容</a>
+
+    <header class="site-header">
+      <div class="site-header__inner">
+        <a class="brand" href="/" aria-label="Campus_market 校园二手集市首页">
+          <span class="brand__mark" aria-hidden="true">CM</span>
+          <span class="brand__text">
+            <span class="brand__name">Campus_market</span>
+            <span class="brand__sub">校园二手集市</span>
+          </span>
+        </a>
+        <nav class="header-nav" aria-label="快捷导航">
+          <a href="/">返回集市</a>
+          <span class="header-chip">交易中心</span>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main-content" class="page-shell">
+      <div class="page-heading">
+        <p class="eyebrow">管理中心</p>
+        <h1>争议与举报</h1>
+        <p class="page-lead">先核对事实，再写明处理依据。订单争议处理期间，款项保持冻结。</p>
+      </div>
+      <nav id="trade-nav" class="trade-tabs" aria-label="交易中心导航" hidden></nav>
+      <section id="cases-view" class="page-content" hidden>
+        <div class="case-filters">
+          <div class="case-types" role="group" aria-label="处理类型">
+            <button type="button" data-kind="dispute" aria-pressed="true">订单争议</button>
+            <button type="button" data-kind="report" aria-pressed="false">商品举报</button>
+          </div>
+          <div class="case-controls">
+            <select id="case-status" aria-label="处理状态">
+              <option value="open">待处理</option>
+              <option value="resolved">已处理</option>
+            </select>
+            <button type="button" id="case-refresh" class="button button--ghost button--sm">刷新</button>
+          </div>
+        </div>
+        <p id="case-total" class="case-help"></p>
+        <section id="case-list" aria-label="处理列表"></section>
+        <nav id="case-pages" class="pagination" aria-label="分页" hidden>
+          <button class="button button--ghost button--sm" id="prev" type="button">上一页</button>
+          <span id="page-count"></span>
+          <button class="button button--ghost button--sm" id="next" type="button">下一页</button>
+        </nav>
+      </section>
+      <p id="case-feedback" role="status">正在核对管理权限…</p>
+      <a id="case-login" class="button button--primary" hidden>登录管理员账号</a>
+    </main>
+    <footer class="site-footer">
+      数据库课程项目 · 只是模拟余额，不涉及真实充值、提现或第三方支付。
+    </footer>
+  </body>
+</html>

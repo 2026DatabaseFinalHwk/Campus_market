@@ -9,4 +9,5 @@ node_modules/
 dist/
 target/
 /mysql/
+/instance/
 *.log

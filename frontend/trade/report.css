@@ -1,0 +1,145 @@
+.report-wrap {
+  max-width: 640px;
+  margin: 32px auto;
+}
+
+.report-card,
+.case-card {
+  padding: clamp(18px, 3vw, 32px);
+  overflow-wrap: anywhere;
+}
+
+.report-card {
+  margin-top: 16px;
+}
+
+.report-card h1,
+.case-card h2 {
+  margin: 8px 0;
+  font-family: var(--font-serif);
+  line-height: 1.35;
+}
+
+.report-card h1 {
+  font-size: 32px;
+}
+
+.report-card label {
+  font-weight: 600;
+}
+
+#report-product,
+.case-copy {
+  margin: 10px 0 18px;
+  padding: 14px;
+  color: var(--ink-soft);
+  background: var(--surface-muted);
+  border-radius: 12px;
+  white-space: pre-wrap;
+  line-height: 1.65;
+}
+
+.case-help,
+.case-error,
+#report-status,
+#case-feedback {
+  font-size: 14px;
+  line-height: 1.7;
+  color: var(--ink-soft);
+  margin: 0;
+}
+
+#case-total,
+#report-status,
+#case-feedback {
+  margin: 16px 0;
+}
+
+.case-error {
+  color: var(--danger);
+}
+
+.case-error:empty,
+#report-status:empty,
+#case-feedback:empty {
+  display: none;
+}
+
+.case-filters,
+.case-types,
+.case-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.case-filters,
+.case-resolution .case-controls {
+  justify-content: space-between;
+}
+
+.case-controls select,
+.case-types button {
+  border: 1px solid var(--line-strong);
+  color: var(--ink-soft);
+  background: var(--surface);
+  border-radius: 12px;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  max-width: 100%;
+}
+
+.case-types button[aria-pressed="true"] {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: white;
+}
+
+#case-list {
+  display: grid;
+  gap: 18px;
+}
+
+.case-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(300px, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.case-description > strong {
+  display: block;
+  margin: 14px 0 0;
+}
+
+.case-description > a {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 14px;
+}
+
+.case-description .case-copy {
+  margin-bottom: 0;
+}
+
+.case-resolution {
+  padding-left: 22px;
+  border-left: 1px solid var(--line);
+  min-width: 0;
+}
+
+@media (max-width: 760px) {
+  .case-card {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .case-resolution {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+    padding: 16px 0 0;
+  }
+}

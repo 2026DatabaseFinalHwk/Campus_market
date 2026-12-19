@@ -1,5 +1,5 @@
 import { icon } from "../shared/nav.js";
-import { imagePath, mock } from "./service.js";
+import { api, imagePath, mock } from "./service.js";
 import { guideType, priceLabel } from "./listing.js";
 import { maxFileMB, maxPictures, preparePhoto } from "./image-files.js";
 
@@ -25,7 +25,7 @@ export function mediaFields() {
     <div class="photo-field">
       <div class="field-heading">
         <label for="image-input">商品图片 <small id="image-count"></small></label>
-        ${mock ? '<button type="button" class="demo-images">试用示例图</button>' : ""}
+        <button type="button" class="demo-images">使用示例图</button>
       </div>
       <label class="photo-picker" id="photo-picker">
         <input id="image-input" type="file" accept="image/*" multiple
@@ -39,7 +39,7 @@ export function mediaFields() {
       <small id="image-help">首张为封面，单张限 ${maxFileMB}&nbsp;MB。建议用 JPG、PNG 或 WebP。</small>
       <small id="image-note">${mock
         ? "本机模拟保存，照片不会上传到网络。"
-        : "上传服务尚未接入，本机照片只能预览。发布前请移除本机照片。"}</small>
+        : "点击发布或保存时上传压缩后的照片。请使用不含个人信息的图片。"}</small>
       ${mock ? "" : `<details class="web-photo">
         <summary>使用已有图片网址</summary>
         <div class="row"><input type="text" inputmode="url" autocomplete="off" placeholder="https:// 或站内路径" aria-label="已有图片网址">
@@ -171,7 +171,7 @@ export function setupMedia(form, original) {
       if (demo) demo.disabled = false;
       picker.removeAttribute("aria-busy");
       const total = pictures.length - start;
-      render(total ? `已添加 ${total} 张图片${mock ? "" : "，仅供预览"}` : "");
+      render(total ? `已添加 ${total} 张图片${mock ? "" : "，提交时上传"}` : "");
       errors.textContent = skipped.join("。");
     }
   }
@@ -241,7 +241,7 @@ export function setupMedia(form, original) {
   }, { once: true });
   render();
 
-  return () => {
+  return async () => {
     if (processing) throw Error("请等待图片处理完成");
     if (web?.value.trim()) throw Error("图片网址尚未添加，请点添加或清空输入框");
     if (pictures.some((image) => !image.href)) throw Error("请移除失效的图片后再提交");
@@ -249,9 +249,19 @@ export function setupMedia(form, original) {
     if (failed !== -1) throw Error(`第 ${failed + 1} 张网络图片加载失败，请移除或更换网址`);
     if (pictures.some((image) => image.webState === "loading"))
       throw Error("网络图片仍在加载，请稍后再提交或移除该图片");
-    if (!mock && pictures.some((image) => image.blob))
-      throw Error("上传服务尚未接入，本机照片只能预览。请先移除本机照片再发布。");
-    // 真实接口永远只收到已有图片地址。Blob 仅交给浏览器内的模拟存储。
-    return pictures.map(({ src, blob }) => blob || src);
+    if (mock) return pictures.map(({ src, blob }) => blob || src);
+    // 保留用户排好的顺序。重试时复用已经上传成功的地址。
+    try {
+      for (const [i, image] of pictures.entries()) {
+        if (!image.blob || image.src) continue;
+        status.textContent = `正在上传第 ${i + 1} 张图片…`;
+        const result = await api("/api/images", { method: "POST", body: image.blob });
+        if (!result?.image_url) throw Error("未收到图片地址，请重试");
+        image.src = result.image_url;
+      }
+      return pictures.map(({ src }) => src);
+    } finally {
+      status.textContent = "";
+    }
   };
 }

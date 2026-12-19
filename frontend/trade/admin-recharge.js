@@ -5,6 +5,7 @@ import {
 } from "./trade-api.js";
 import {
   initMockToolbar,
+  loginUrl,
   renderTradeNav,
   tradeUrl,
 } from "./trade-shell.js";
@@ -214,8 +215,8 @@ function showPageError(error) {
     showFatal({
       title: "请先登录",
       message: "登录后才能确认管理员身份并使用充值功能。",
-      primaryHref: "/",
-      primaryLabel: "返回登录入口",
+      primaryHref: loginUrl(),
+      primaryLabel: "去登录",
     });
     return;
   }

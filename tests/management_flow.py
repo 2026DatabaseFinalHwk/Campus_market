@@ -1,0 +1,127 @@
+"""由 verify_backend.py 在随机隔离库中运行。每次创建独立的管理测试数据。"""
+import re
+from secrets import token_hex, token_urlsafe
+
+from werkzeug.security import generate_password_hash
+
+from backend.db import get_db
+
+
+def verify(app):
+    db_name = app.config.get("DB_NAME", "")
+    if not (app.testing and app.config.get("ISOLATED_TEST_DB") and
+            re.fullmatch(r"cm_api_test_[a-f0-9]{32}", db_name)):
+        raise RuntimeError("管理员测试只能由隔离库验收程序运行")
+    with app.app_context(), get_db().cursor() as cur:
+        cur.execute("SELECT DATABASE() AS db_name")
+        if cur.fetchone()["db_name"] != db_name:
+            raise RuntimeError("实际连接与隔离库名称不一致")
+
+    count = 0
+    prefix = "manage_" + token_hex(6)
+    reason = {"reason": "核对处理 " + prefix}
+
+    def expect(actual, expected, where):
+        if actual != expected:
+            raise AssertionError(f"{where} 应为 {expected!r}，实际为 {actual!r}")
+
+    def api(client, path, payload=None, expected=200, *, method=None):
+        nonlocal count
+        count += 1
+        method = method or ("GET" if payload is None else "POST")
+        response = client.open("/api" + path, json=payload, method=method)
+        data = response.get_json()
+        expect(response.status_code, expected, f"管理 #{count} {method} {path} {data.get('code', '')}")
+        return data
+
+    def account(label, role="user"):
+        name, secret = prefix + label, token_urlsafe(20)
+        with app.app_context(), get_db().cursor() as cur:
+            cur.execute("""
+                INSERT INTO users (username, nickname, role, password_hash, is_verified,
+                                   school_email, verification_method, verified_at)
+                VALUES (%s,%s,%s,%s,1,%s,'email',NOW())
+            """, (name, name, role, generate_password_hash(secret), name + "@campus.example"))
+            user_id = cur.lastrowid
+        client = app.test_client()
+        login = {"username": name, "password": secret}
+        expect(api(client, "/login", login)["user_id"], user_id, "隔离账号登录")
+        return client, user_id, login
+
+    admin, admin_id, _ = account("_admin", "admin")
+    seller, seller_id, seller_login = account("_seller")
+    buyer, buyer_id, _ = account("_buyer")
+    old_session = app.test_client()
+    api(old_session, "/login", seller_login)
+    api(app.test_client(), "/admin/users", expected=401)
+    for tab in ("users", "products", "orders", "actions"):
+        api(seller, f"/admin/{tab}", expected=403)
+    users = api(admin, f"/admin/users?q={prefix}&page=2&page_size=1")
+    expect((users["total"], len(users["items"])), (3, 1), "按用户名搜索与分页")
+    private = {"student_id", "school_email", "password_hash", "session_version"}
+    expect(private.intersection(users["items"][0]), set(), "不返回登录、认证资料")
+    api(admin, "/admin/products?status=anything", expected=400)
+    api(admin, "/admin/orders?user_id=-1", expected=400)
+
+    title = prefix + " 上机练习"
+    item = {"category_id": api(seller, "/categories")["items"][0]["category_id"],
+            "title": title, "price": "12.50", "description": "自取\n\n交易校区：东校园",
+            "negotiable": True}
+    pid = api(seller, "/products", item, 201)["product_id"]
+    product, account_url = f"/admin/products/{pid}", f"/admin/users/{seller_id}"
+    api(buyer, account_url + "/suspend", reason, 403)
+    api(admin, f"/admin/users/{admin_id}/suspend", reason, 403)
+    api(admin, account_url + "/suspend", {"reason": "  "}, 400)
+    api(admin, account_url + "/suspend", reason)
+    api(admin, account_url + "/suspend", reason, 409)
+    api(seller, "/me", expected=403)
+    api(seller, "/login", seller_login, 403)
+    expect(api(buyer, f"/products?q={prefix}")["total"], 0, "卖家停用后隐藏商品")
+    api(admin, account_url + "/resume", reason)
+    api(old_session, "/me", expected=401)
+    api(seller, "/login", seller_login)
+    expect(api(buyer, f"/products?q={prefix}")["total"], 1, "恢复后在售商品可见")
+
+    with app.app_context(), get_db().cursor() as cur:
+        cur.execute("INSERT INTO inquiry_threads(product_id,buyer_id) VALUES(%s,%s)", (pid, buyer_id))
+        cur.execute("""INSERT INTO product_offers(product_id,buyer_id,listed_price,amount,status)
+                       VALUES(%s,%s,12.50,10.00,'accepted')""", (pid, buyer_id))
+        offer_id = cur.lastrowid
+    api(seller, product + "/takedown", reason, 403)
+    api(admin, product + "/takedown", {"reason": "长" * 256}, 400)
+    api(admin, product + "/takedown", reason)
+    data = api(admin, f"/admin/products?status=moderated&product_id={pid}")["items"][0]
+    expect((data["status"], data["moderation_reason"]), ("offline", reason["reason"]), "下架记录")
+    api(seller, f"/products/{pid}", {"status": "on_sale"}, 409, method="PATCH")
+    api(admin, product + "/release", reason)
+    expect(api(buyer, f"/products?q={prefix}")["total"], 0, "解除限制后仍需卖家重新上架")
+    api(seller, f"/products/{pid}", {"status": "on_sale"}, method="PATCH")
+    with app.app_context(), get_db().cursor() as cur:
+        cur.execute("SELECT status FROM product_offers WHERE offer_id=%s", (offer_id,))
+        expect(cur.fetchone()["status"], "expired", "下架使议价失效")
+
+    api(admin, "/admin/recharge", {"user_id": buyer_id, "amount": "20.00", "request_key": prefix})
+    purchase = {"product_id": pid, "expected_price": "12.50", "request_key": prefix}
+    oid = api(buyer, "/orders", purchase)["order_id"]
+    listing = api(admin, f"/admin/orders?product_id={pid}&status=pending")
+    expect(listing["items"][0]["order_id"], oid, "按商品查询待交付订单")
+    api(admin, f"/orders/{oid}/messages", expected=403)
+    for user_id in (seller_id, buyer_id):
+        api(admin, f"/admin/users/{user_id}/suspend", reason, 409)
+    api(admin, product + "/takedown", reason, 409)
+    endpoint = f"/orders/{oid}/cancel"
+    api(admin, endpoint, {}, 400)
+    for _ in range(2):
+        expect(api(admin, endpoint, reason)["payment_status"], "refunded", "管理员取消与重试")
+    wallet = api(buyer, "/wallet")
+    expect((wallet["available_balance"], wallet["frozen_balance"]), ("20.00", "0.00"), "只退款一次")
+    logs = api(admin, f"/admin/actions?q={prefix}")["items"]
+    expect([row["action"] for row in logs],
+           ["cancel_order", "release", "takedown", "resume", "suspend"], "失败和重试不重复记账")
+    expect((logs[0]["order_id"], logs[0]["admin_id"], logs[0]["reason"]),
+           (oid, admin_id, reason["reason"]), "管理员退款审计")
+    oid = api(buyer, "/orders", {**purchase, "request_key": prefix + "-2"})["order_id"]
+    api(buyer, f"/orders/{oid}/complete", {})
+    api(admin, product + "/takedown", reason, 409)
+    api(admin, f"/orders/{oid}/cancel", reason, 409)
+    return count

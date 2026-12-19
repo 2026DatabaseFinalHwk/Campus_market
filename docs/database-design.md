@@ -1,6 +1,6 @@
 # 校园二手交易集市：基础数据库设计
 
-本文详述最初的 8 张基础表和后续新增的商品、订单字段。完整的 11 张表、组内 E-R 图、字段和调用规则见[数据库设计 V2](marketplace-v2.md)。`003`、`004` 提供[模拟钱包与支付](wallet-payment.md)，`005`、`006` 补充开户时间、标签快照、评价与视图。数据库为 MySQL 8.4 的 `campus_market`，使用 InnoDB、`utf8mb4` 字符集和 `utf8mb4_0900_ai_ci` 排序规则。
+本文详述最初的 8 张基础表、后续新增的商品和订单字段，以及 `008` 的订单留言表。升级到 `013` 后共 19 张业务表。新增设计见[消息、议价与管理](#消息议价与管理)。钱包相关 3 张表及组内 E-R 图见[数据库设计 V2](marketplace-v2.md)与[模拟钱包与支付](wallet-payment.md)。`005`、`006` 补充开户时间、标签快照、评价与视图，`007` 添加学生认证字段。数据库为 MySQL 8.4 的 `campus_market`，使用 InnoDB、`utf8mb4` 字符集和 `utf8mb4_0900_ai_ci` 排序规则。
 
 ## 业务范围与假设
 
@@ -9,7 +9,8 @@
 - 商品价格为 0 时表示赠送；当前购买流程同时创建订单并冻结模拟余额，随后线下交付、确认收货并结算。
 - 同一件商品最多有一个待交付或已完成订单，可以保留多个已取消订单。
 - 一个订单最多有一条买家评价。首版不实现买卖双方互评。
-- 商品发布后不转移卖家，订单创建后不改变其商品、买家或成交快照。`004` 和 `006` 的触发器保护这些字段，后端也应校验。
+- 下单后买卖双方可读取该订单的留言，只有订单为 `pending` 时可以发送；完成或取消后保留历史。权限和发送时的状态检查由后端执行。
+- 商品发布后不转移卖家，订单创建后不改变其商品、买家或成交快照。`004`、`006` 和 `009` 的触发器保护这些字段，后端也应校验。
 - 用户名与分类名称采用当前排序规则进行唯一性比较，不能依赖大小写差异注册两个账号。
 
 ## 表关系
@@ -34,9 +35,53 @@ erDiagram
     products ||--o{ favorites : "被收藏"
     orders ||--o{ order_status_logs : "状态历史"
     orders ||--o| reviews : "买家评价"
+    orders ||--o{ order_messages : "面交留言"
 ```
 
-此外，`favorites.user_id` 关联收藏用户，`order_status_logs.actor_id` 关联执行操作的用户。评价者通过 `reviews.order_id → orders.buyer_id` 查询，卖家通过 `orders.product_id → products.seller_id` 查询。
+此外，`favorites.user_id` 关联收藏用户，`order_status_logs.actor_id` 关联执行操作的用户，`order_messages.sender_id` 关联留言发送者。评价者通过 `reviews.order_id → orders.buyer_id` 查询，卖家通过 `orders.product_id → products.seller_id` 查询。
+
+## 消息、议价与管理
+
+`009` 在原有的三张表上补充信息。旧商品没有填写的成色、原价和面交点保留为空。用户常用校区与具体商品的面交校区分开维护。
+
+| 原表 | 新增字段 | 业务规则 |
+| --- | --- | --- |
+| `users` | `avatar_url, campus, bio, session_version, is_suspended` | 头像保存为本站路径。改密和账号停用、恢复会更新会话版本，使旧登录失效 |
+| `products` | `item_condition, original_price, negotiable, meetup_location, moderation_reason` | 原价是购入价，公开标价仍用 `price`。管理员下架后，仅管理员可解除限制，恢复发布由卖家决定 |
+| `orders` | `campus_snapshot, category_snapshot, meetup_snapshot, expires_at` | 前三项下单时写入，此后不能改。新订单 48 小时内待交付，升级前没有期限的历史订单保留空值 |
+
+```mermaid
+erDiagram
+    direction TB
+    users ||--o{ inquiry_threads : "买家发起"
+    products ||--o{ inquiry_threads : "商品咨询"
+    inquiry_threads ||--o{ inquiry_messages : "双方私信"
+    inquiry_threads ||--o{ product_offers : "历次报价"
+    product_offers o|--o{ inquiry_messages : "报价通知"
+```
+
+`010` 以 `(product_id, buyer_id)` 唯一确定一段咨询。`inquiry_messages.read_at` 表示对方读过的时间。`product_offers` 通过生成列 `active_slot` 和唯一索引限制每段咨询最多一条待确认或已同意的报价。`013` 替换下单过程，锁定商品后查找当前买家的有效议定价，与 `expected_price` 核对后才冻结余额。下单后，该报价变为 `used`，其余有效报价变为 `expired`。
+
+```mermaid
+erDiagram
+    direction TB
+    orders ||--o{ order_message_reads : "每人一个已读位置"
+    order_messages ||--o{ order_message_reads : "最后已读留言"
+    orders ||--o| order_disputes : "最多一次争议"
+    products ||--o{ product_reports : "商品举报"
+    users ||--o{ admin_actions : "管理员执行"
+```
+
+| 表 | 约束与处理 |
+| --- | --- |
+| `order_message_reads` | 订单和用户组成主键。`last_message_id` 只向前移动。未读数汇总对方发来的新订单留言和未读咨询 |
+| `order_disputes` | 每笔待交付订单最多一条，保留发起人、原因、处理人、结论和时间。处理期间禁止确认、取消及超时退款 |
+| `product_reports` | 同一用户对同一商品最多一条未结案举报。支持违规下架和驳回 |
+| `admin_actions` | 记录停用或恢复用户、下架商品或解除限制、代取消订单的操作者、对应对象、时间和原因 |
+
+`011` 和 `012` 通过订单日志触发器在原退款事务内完成争议结案、退款备注和管理员操作记录。退款仍复用 `sp_cancel_order`。常规启动程序在启动时及运行期间约每分钟检查一次到期订单。争议驳回后，对有期限的订单重新计时 48 小时。后台处理工单不需要读取私人消息。
+
+统计采用东八区 `completed_at`，只计入 `completed` 订单。分类与校区优先使用订单快照，旧单按当前商品信息归类并提示历史数据口径。天数无成交时补零，零金额订单计入成交笔数。
 
 ## 数据字典
 
@@ -174,6 +219,20 @@ END
 
 `uk_reviews_order(order_id)` 保证一个订单最多一条评价。后端从登录会话中取用户编号，`sp_review_order` 检查其是否为已完成订单的买家。
 
+### order_messages：订单留言
+
+该表由 [008_order_messages.sql](../database/008_order_messages.sql) 创建，表注释以 `CM008` 开头，原有订单无需补写留言。
+
+| 字段 | 类型 | 约束 / 默认值 | 含义 |
+| --- | --- | --- | --- |
+| `message_id` | `BIGINT UNSIGNED` | 主键、自增 | 留言编号，也用于稳定排序 |
+| `order_id` | `BIGINT UNSIGNED` | 外键 → `orders.order_id` | 留言所属订单 |
+| `sender_id` | `BIGINT UNSIGNED` | 外键 → `users.user_id` | 已登录的发送者 |
+| `content` | `VARCHAR(500)` | 非空；去除首尾空格后长度为 1 至 500 | 面交沟通内容 |
+| `created_at` | `DATETIME` | 默认当前时间 | 发送时间 |
+
+`idx_messages_order_id(order_id, message_id)` 支持读取订单的留言并按编号排序；`idx_messages_sender(sender_id)` 支持发送者关联。`chk_messages_content` 拒绝空白内容，`fk_messages_order`、`fk_messages_sender` 保证引用存在，删除和更新父键均采用 `RESTRICT`。这些约束不保证发送者是买卖双方，也不检查订单状态，必须由 API 校验。
+
 ## 索引与删除规则
 
 除各表主键和前文列出的唯一索引外，还设置以下普通索引：
@@ -189,6 +248,8 @@ END
 | `idx_order_status_logs_order_changed` | `order_id, changed_at, log_id` | 订单状态历史 |
 | `idx_order_status_logs_actor` | `actor_id` | 操作人关联与查询 |
 | `idx_favorites_product` | `product_id` | 某商品的收藏记录 |
+| `idx_messages_order_id` | `order_id, message_id` | 按订单读取和分页排序留言 |
+| `idx_messages_sender` | `sender_id` | 留言发送者关联 |
 
 联合索引依赖最左列匹配，不保证任意筛选组合都同样高效。真实接口完成后，应结合查询和 `EXPLAIN` 再调整索引。
 
@@ -196,6 +257,7 @@ END
 
 - 删除商品会级联删除其图片和收藏；删除用户会级联删除其收藏。
 - 商品的卖家与分类、订单的商品与买家、日志的订单与操作人、评价的订单均使用 `ON DELETE RESTRICT`，避免删除被引用的交易相关记录。
+- 留言引用的订单和发送者同样使用 `ON DELETE RESTRICT`；完成、取消不会删除已保存的沟通记录。
 - 例如，已有订单的商品不能直接删除，优先使用 `offline` 等业务状态处理展示；有交易关联的账号也不能随意物理删除。
 
 ## 规范化说明
@@ -226,9 +288,13 @@ END
 
 后端调用 `sp_review_order`。过程锁定订单、验证买家身份与完成状态、检查是否已有评价，接受 1 到 5 的整数评分和可空正文。卖家星级及评价数由 `v_seller_ratings` 统计，仅计入已完成的交易。
 
+### 订单留言权限
+
+后端根据登录身份和订单确定买卖双方，只向双方提供留言读取接口。发送时在事务内锁定订单行、重新核对参与方与 `pending` 状态，再插入留言；确认收货和取消也使用该订单行锁，因此不能在订单结束后继续发言。`sender_id` 不采用浏览器指定的任意用户编号。权限控制也适用于管理员，管理员身份不直接获得他人订单留言的读取权。
+
 ## 本阶段与后续交付
 
-当前提供 11 张表、2 个视图、5 个存储过程、8 个触发器和五条公共分类数据。仍需完成前后端接口、页面、登录认证和权限接入。测试范围见[数据库验证记录](database-validation.md)。
+当前提供 19 张业务表、2 个视图、5 个存储过程、13 个触发器和五条公共分类数据。普通项目库按编号手动升级至 `013`。演示库使用[启动说明](../backend/README.md)自动升级。`tests/verify_marketplace.py` 验证数据库升级和钱包约束，`tests/verify_backend.py` 在另一个随机临时库验证网站接口、交易、管理权限和核账。
 
 后续课程报告需补充需求分析、完整 E-R 与关系模式、函数依赖与 3NF 分析、典型查询与索引评估、事务设计、测试结果以及小组分工。对已有结构的修改使用新的增量 SQL 文件，并记录每位组员需要执行的顺序。
 

@@ -1,0 +1,192 @@
+"""订单和评价。老用户即使还未认证，也能处理本人已有的订单。"""
+
+from flask import request
+
+from ..auth import require_user, require_verified_student
+from ..common import ApiError, body, money, page_result, pagination, positive_id, timestamp
+from ..db import get_db
+from ..market.validation import campus_of
+from . import trade_bp
+from .procedures import amount, call, request_key
+from .protection import change_order
+
+
+@trade_bp.post("/orders")
+def purchase():
+    buyer = require_verified_student()
+    data = body()
+    if data.keys() - {"product_id", "expected_price", "request_key"}:
+        raise ApiError(400, "INVALID_FIELDS", "下单只需商品编号、确认价格和请求标识")
+    product_id = positive_id(data.get("product_id"), "product_id")
+    price = amount(data.get("expected_price"))
+    key = request_key(data.get("request_key"))
+    # 重试时商品可能已预订，交给存储过程先按买家和请求标识查重。
+    return call("CALL sp_purchase_product(%s,%s,%s,%s)", (buyer["user_id"], product_id, price, key))
+
+
+# 成交标题、标签和价格取订单快照。旧订单可能没有付款记录，要保留在查询结果中。
+_ORDERS = """
+    SELECT o.order_id, o.product_id, o.buyer_id, p.seller_id, o.product_title,
+           p.description AS product_description, o.expires_at, o.campus_snapshot,
+           o.category_snapshot, o.meetup_snapshot, c.category_name, p.meetup_location,
+           d.dispute_id, d.reason AS dispute_reason, d.status AS dispute_status,
+           d.created_at AS disputed_at, d.action AS dispute_action, d.resolution,
+           d.resolved_at, IF(d.reporter_id=o.buyer_id,'buyer','seller') AS reporter_role,
+           o.status='pending' AND o.expires_at<=NOW()
+               AND COALESCE(d.status,'')<>'open' AS expiry_due,
+           o.status='cancelled' AND EXISTS (
+               SELECT 1 FROM order_status_logs history_row
+                WHERE history_row.order_id=o.order_id AND history_row.remark='system:expired'
+           ) AS timed_out,
+           o.product_tag_snapshot, o.deal_price, o.status, o.created_at,
+           o.updated_at, o.completed_at, o.cancelled_at,
+           b.nickname AS buyer_nickname, s.nickname AS seller_nickname,
+           pay.payment_id, pay.status AS payment_status,
+           r.review_id, r.rating, r.content, r.created_at AS reviewed_at
+      FROM orders o
+      JOIN products p ON p.product_id=o.product_id
+      JOIN categories c ON c.category_id=p.category_id
+      LEFT JOIN order_disputes d ON d.order_id=o.order_id
+      JOIN users b ON b.user_id=o.buyer_id
+      JOIN users s ON s.user_id=p.seller_id
+      LEFT JOIN payments pay ON pay.order_id=o.order_id
+      LEFT JOIN reviews r ON r.order_id=o.order_id
+"""
+
+
+def _format_order(row):
+    # 新订单使用下单时的面交信息，未保存快照的旧订单用当前商品资料补充。
+    description = row.pop("product_description")
+    row["campus"] = row["campus_snapshot"] or campus_of(description)
+    row["category_name"] = row["category_snapshot"] or row["category_name"]
+    # 新订单下单时未填地点也要保留空值，只有升级前的订单才回退到当前商品。
+    if row["category_snapshot"] is not None:
+        row["meetup_location"] = row["meetup_snapshot"]
+    row["expires_at"] = timestamp(row["expires_at"])
+    row["expiry_due"] = bool(row["expiry_due"])
+    row["timed_out"] = bool(row["timed_out"])
+    dispute = {
+        "dispute_id": row.pop("dispute_id"), "status": row.pop("dispute_status"),
+        "reason": row.pop("dispute_reason"), "reporter_role": row.pop("reporter_role"),
+        "created_at": timestamp(row.pop("disputed_at")), "action": row.pop("dispute_action"),
+        "resolution": row.pop("resolution"), "resolved_at": timestamp(row.pop("resolved_at")),
+    }
+    row["dispute"] = dispute if dispute["dispute_id"] is not None else None
+    row["deal_price"] = money(row["deal_price"])
+    for field in ("created_at", "updated_at", "completed_at", "cancelled_at"):
+        row[field] = timestamp(row[field])
+    review = {
+        "review_id": row.pop("review_id"),
+        "rating": row.pop("rating"),
+        "content": row.pop("content"),
+        "created_at": timestamp(row.pop("reviewed_at")),
+    }
+    row["reviewed"] = review["review_id"] is not None
+    row["review"] = review if row["reviewed"] else None
+    return row
+
+
+@trade_bp.get("/orders")
+def orders():
+    user_id = require_user()["user_id"]
+    side = request.args.get("side", "buyer")
+    if side not in ("buyer", "seller"):
+        raise ApiError(400, "INVALID_SIDE", "side 只能是 buyer 或 seller")
+    status = request.args.get("status")
+    if status is not None and status not in ("pending", "completed", "cancelled"):
+        raise ApiError(400, "INVALID_STATUS", "status 只能是 pending、completed 或 cancelled")
+    page, size = pagination()
+    where = " WHERE o.buyer_id=%s" if side == "buyer" else " WHERE p.seller_id=%s"
+    params = [user_id]
+    if status:
+        where += " AND o.status=%s"
+        params.append(status)
+    with get_db().cursor() as cursor:
+        cursor.execute(
+            "SELECT COUNT(*) AS total FROM orders o JOIN products p ON p.product_id=o.product_id" + where,
+            params,
+        )
+        total = cursor.fetchone()["total"]
+        cursor.execute(
+            _ORDERS + where + " ORDER BY o.created_at DESC, o.order_id DESC LIMIT %s OFFSET %s",
+            (*params, size, (page - 1) * size),
+        )
+        items = [_format_order(row) for row in cursor.fetchall()]
+    return page_result(items, total, page, size)
+
+
+@trade_bp.get("/orders/<int:order_id>")
+def order_detail(order_id):
+    user_id = require_user()["user_id"]
+    with get_db().cursor() as cursor:
+        cursor.execute(_ORDERS + " WHERE o.order_id=%s", (positive_id(order_id, "order_id"),))
+        row = cursor.fetchone()
+    if row is None:
+        raise ApiError(404, "ORDER_NOT_FOUND", "订单不存在")
+    if user_id not in (row["buyer_id"], row["seller_id"]):
+        raise ApiError(403, "FORBIDDEN", "只能查看本人参与的订单")
+    # 只公开操作角色。若对方恰好在两次查询之间完成或取消订单，
+    # 进度仍以刚才读到的订单状态为准，避免待交付订单出现终态日志。
+    with get_db().cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT l.to_status AS status, l.changed_at,
+                   CASE WHEN l.remark='system:expired' THEN 'system'
+                        WHEN l.actor_id=%s THEN 'buyer'
+                        WHEN l.actor_id=%s THEN 'seller'
+                        WHEN u.role='admin' THEN 'admin'
+                        ELSE 'system' END AS actor_role
+              FROM order_status_logs l
+              LEFT JOIN users u ON u.user_id=l.actor_id
+             WHERE l.order_id=%s AND l.to_status IN ('pending', %s)
+             ORDER BY l.changed_at, l.log_id
+            """,
+            (row["buyer_id"], row["seller_id"], order_id, row["status"]),
+        )
+        row["timeline"] = [
+            {**event, "changed_at": timestamp(event["changed_at"])}
+            for event in cursor.fetchall()
+        ]
+    return _format_order(row)
+
+
+def _change(order_id, *, complete):
+    actor = require_user()
+    data = body() if request.get_data() else {}
+    return change_order(positive_id(order_id, "order_id"), actor, complete=complete, data=data)
+
+
+@trade_bp.post("/orders/<int:order_id>/complete")
+def complete(order_id):
+    return _change(order_id, complete=True)
+
+
+@trade_bp.post("/orders/<int:order_id>/cancel")
+def cancel(order_id):
+    return _change(order_id, complete=False)
+
+
+@trade_bp.post("/reviews")
+def review():
+    user_id = require_user()["user_id"]
+    data = body()
+    if data.keys() - {"order_id", "rating", "content"}:
+        raise ApiError(400, "INVALID_FIELDS", "评价只需订单编号、星级和可选正文")
+    order_id = positive_id(data.get("order_id"), "order_id")
+    rating, content = data.get("rating"), data.get("content")
+    if type(rating) is not int or not 1 <= rating <= 5:
+        raise ApiError(400, "INVALID_RATING", "评分必须是 1 到 5 的整数")
+    if content is not None and (not isinstance(content, str) or len(content.encode("utf-8")) > 65535):
+        raise ApiError(400, "INVALID_CONTENT", "评价须为文本且不超过 65535 字节")
+
+    # 过程对这三种情形使用同一条错误，先查询以给页面准确提示。
+    with get_db().cursor() as cursor:
+        cursor.execute("SELECT buyer_id, status FROM orders WHERE order_id=%s", (order_id,))
+        order = cursor.fetchone()
+    if order is None:
+        raise ApiError(404, "ORDER_NOT_FOUND", "订单不存在")
+    if order["buyer_id"] != user_id:
+        raise ApiError(403, "FORBIDDEN", "只有买家可以评价")
+    if order["status"] != "completed":
+        raise ApiError(409, "ORDER_NOT_COMPLETED", "订单完成后才能评价")
+    return call("CALL sp_review_order(%s,%s,%s,%s)", (user_id, order_id, rating, content)), 201

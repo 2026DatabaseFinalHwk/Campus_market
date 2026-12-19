@@ -1,5 +1,18 @@
 import { esc } from "../shared/nav.js";
 
+export const conditions = ["全新", "几乎全新", "轻微使用痕迹", "明显使用痕迹", "需维修"];
+
+export function listingTraits(p) {
+  const original = amountOf(p.original_price);
+  const canBargain = p.negotiable && Number(p.price) > 0;
+  if (!original && !canBargain && !p.item_condition) return "";
+  return `<div class="listing-traits">
+    ${p.item_condition ? `<span>${esc(p.item_condition)}</span>` : ""}
+    ${canBargain ? '<strong>可议价</strong>' : ""}
+    ${original ? `<span>原价 ¥${original}</span>` : ""}
+  </div>`;
+}
+
 // 同一套规则用于发布校验、实时预览和商品展示。空值、布尔值等不能当作 0 元。
 export function amountOf(input) {
   if (typeof input !== "number" && typeof input !== "string") return "";

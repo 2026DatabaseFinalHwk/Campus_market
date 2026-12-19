@@ -1,4 +1,5 @@
-import { params, productId } from "./service.js";
+import { params, productId, mock } from "./service.js";
+import { campuses } from "./campuses.js";
 
 const paths = { index: "/", mine: "/market/mine.html", favorites: "/market/favorites.html" };
 
@@ -9,18 +10,36 @@ function positive(value) {
 // 列表与详情都从 URL 读取相同的有限参数，不保存整条来路地址。
 export function listState(source) {
   const home = source === "index";
+  const live = home && !mock;
+  const campus = params.get("campus");
+  const sort = params.get("sort");
+  const price = (name) => {
+    const value = params.get(name) || "";
+    return live && /^\d{1,8}(?:\.\d{1,2})?$/.test(value) ? value : "";
+  };
   return {
     source,
     q: home ? (params.get("q") || "").trim().slice(0, 120) : "",
     category_id: home ? positive(params.get("category_id")) : "",
+    campus: live && campuses.has(campus) ? campus : "",
+    min_price: price("min_price"),
+    max_price: price("max_price"),
+    sort: live && ["price_asc", "price_desc"].includes(sort) ? sort : "",
     page: Number(positive(params.get("page"))) || 1,
   };
 }
 
-function addFilters(query, { source, q, category_id, page }) {
-  if (source === "index" && q) query.set("q", q);
-  if (source === "index" && category_id) query.set("category_id", category_id);
-  if (page > 1) query.set("page", page);
+export function searchFilters(state) {
+  if (state.source !== "index") return {};
+  const keys = ["q", "category_id"];
+  if (!mock) keys.push("campus", "min_price", "max_price", "sort");
+  return Object.fromEntries(keys.filter((key) => state[key]).map((key) => [key, state[key]]));
+}
+
+function addFilters(query, state) {
+  for (const [key, value] of Object.entries(searchFilters(state))) query.set(key, value);
+  if (state.page > 1) query.set("page", state.page);
+  if (params.get("api_mode") === "live" && !mock) query.set("api_mode", "live");
   return query.size ? "?" + query.toString() : "";
 }
 
@@ -38,7 +57,7 @@ export function breadcrumb(id) {
   const from = params.get("from");
   const state = listState(["mine", "favorites"].includes(from) ? from : "index");
   const names = {
-    index: state.q || state.category_id ? "返回搜索结果" : "返回集市",
+    index: Object.keys(searchFilters(state)).length ? "返回搜索结果" : "返回集市",
     mine: "返回我的发布",
     favorites: "返回我的收藏",
   };

@@ -1,6 +1,8 @@
+import { progressLabel } from "./order-progress.js";
 import { getMe, getOrders } from "./trade-api.js";
 import {
   initMockToolbar,
+  loginUrl,
   renderTradeNav,
   tradeUrl,
   verifyUrl,
@@ -15,6 +17,8 @@ import {
 
 const pageSize = 10;
 const initialParams = new URLSearchParams(globalThis.location.search);
+
+const filters = [...document.querySelectorAll(".order-filters [data-status]")];
 
 const dom = {
   loading: document.getElementById("orders-loading"),
@@ -40,6 +44,7 @@ const dom = {
 const state = {
   me: null,
   side: initialParams.get("side") === "seller" ? "seller" : "buyer",
+  status: filters.find((button) => button.dataset.status === initialParams.get("status"))?.dataset.status || "",
   page: parsePositiveInteger(initialParams.get("page")) ?? 1,
   requestId: 0,
 };
@@ -98,8 +103,8 @@ function showPageError(error) {
     showFatal({
       title: "请先登录",
       message: "登录后才能查看自己的订单。",
-      primaryHref: "/",
-      primaryLabel: "返回登录入口",
+      primaryHref: loginUrl(),
+      primaryLabel: "去登录",
     });
     return;
   }
@@ -148,6 +153,11 @@ function updateUrl() {
   } else {
     url.searchParams.delete("side");
   }
+  if (state.status) {
+    url.searchParams.set("status", state.status);
+  } else {
+    url.searchParams.delete("status");
+  }
   if (state.page > 1) {
     url.searchParams.set("page", String(state.page));
   } else {
@@ -161,6 +171,9 @@ function updateUrl() {
 }
 
 function renderTabs() {
+  for (const button of filters) {
+    button.setAttribute("aria-pressed", String(button.dataset.status === state.status));
+  }
   for (const button of [dom.tabBuyer, dom.tabSeller]) {
     const selected = button.dataset.side === state.side;
     button.setAttribute("aria-selected", String(selected));
@@ -177,6 +190,14 @@ function emptyState() {
   const wrapper = createElement("div", "empty-state");
   const mark = createElement("div", "empty-state__mark", state.side === "buyer" ? "买" : "卖");
   mark.setAttribute("aria-hidden", "true");
+  if (state.status) {
+    const title = createElement("h2", "", `暂无${orderStatusLabel(state.status)}的${sideLabel()}订单`);
+    const clear = createElement("button", "button button--ghost", "查看全部状态");
+    clear.type = "button";
+    clear.addEventListener("click", () => setStatus(""));
+    wrapper.append(mark, title, clear);
+    return wrapper;
+  }
   const title = createElement(
     "h2",
     "",
@@ -199,10 +220,15 @@ function orderActionLink(order) {
   const href = tradeUrl("/trade/order.html", {
     order_id: order.order_id,
     side: state.side,
+    status: state.status,
+    page: state.page > 1 ? state.page : undefined,
   });
 
   if (order.status === "pending") {
-    const link = createElement("a", "button button--primary button--sm", "处理订单");
+    let action = "安排交付";
+    if (order.dispute?.status === "open") action = "查看争议";
+    else if (order.expiry_due) action = "查看进度";
+    const link = createElement("a", "button button--primary button--sm", action);
     link.href = href;
     return link;
   }
@@ -240,7 +266,7 @@ function createOrderCard(order) {
   const status = createElement(
     "span",
     `status-pill status-pill--${order.status}`,
-    orderStatusLabel(order.status),
+    progressLabel(order),
   );
   header.append(identity, status);
 
@@ -258,20 +284,17 @@ function createOrderCard(order) {
   }
 
   const metaParts = [];
+  if (order.campus) {
+    metaParts.push(order.campus);
+  }
   if (order.product_id) {
     metaParts.push(`商品 #${order.product_id}`);
   }
   metaParts.push(`支付状态：${paymentStatusLabel(order.payment_status)}`);
   const counterpartName =
     state.side === "buyer" ? order.seller_nickname : order.buyer_nickname;
-  const counterpartId =
-    state.side === "buyer" ? order.seller_id : order.buyer_id;
-  if (counterpartName || counterpartId) {
-    metaParts.push(
-      `${state.side === "buyer" ? "卖家" : "买家"} ${
-        counterpartName || `#${counterpartId}`
-      }`,
-    );
+  if (counterpartName) {
+    metaParts.push(`${state.side === "buyer" ? "卖家" : "买家"} ${counterpartName}`);
   }
 
   const meta = createElement("p", "order-card__meta", metaParts.join(" · "));
@@ -295,7 +318,19 @@ function createOrderCard(order) {
     "order-role-chip",
     state.side === "buyer" ? "我是买家" : "我是卖家",
   );
-  if (order.reviewed === true) {
+  if (order.status === "pending") {
+    let hint;
+    if (order.dispute?.status === "open") {
+      hint = "暂停交付，等待管理员处理";
+    } else if (order.expiry_due) {
+      hint = "请勿继续交付，系统正在处理退款";
+    } else if (order.expires_at) {
+      hint = `请在 ${formatDateTime(order.expires_at)} 前完成交付并确认收货`;
+    } else {
+      hint = state.side === "buyer" ? "当面验收后确认收货" : "交付后请买家确认收货";
+    }
+    roleChip.append(createElement("span", "order-role-chip__note", hint));
+  } else if (order.reviewed === true) {
     roleChip.append(createElement("span", "order-role-chip__note", "已评价"));
   }
 
@@ -332,11 +367,18 @@ function renderOrders(data) {
 async function loadOrders() {
   const requestId = ++state.requestId;
   dom.ordersPanel.setAttribute("aria-busy", "true");
-  setView("loading");
+  if (dom.view.hidden) {
+    setView("loading");
+  } else {
+    dom.total.textContent = "正在更新…";
+    dom.list.replaceChildren(createElement("p", "muted-text", "正在读取订单…"));
+    dom.pagination.hidden = true;
+  }
 
   try {
     const data = await getOrders({
       side: state.side,
+      status: state.status || undefined,
       page: state.page,
       page_size: pageSize,
     });
@@ -385,6 +427,15 @@ function setSide(side) {
   loadOrders();
 }
 
+function setStatus(status) {
+  if (state.status === status) {
+    return;
+  }
+  state.status = status;
+  renderTabs();
+  setPage(1);
+}
+
 function setPage(page) {
   if (!Number.isSafeInteger(page) || page < 1) {
     return;
@@ -395,6 +446,9 @@ function setPage(page) {
 }
 
 function bindEvents() {
+  for (const button of filters) {
+    button.addEventListener("click", () => setStatus(button.dataset.status));
+  }
   dom.tabBuyer.addEventListener("click", () => setSide("buyer"));
   dom.tabSeller.addEventListener("click", () => setSide("seller"));
 

@@ -9,7 +9,7 @@ import {
 } from "./service.js";
 import { categories } from "./products.js";
 import { campuses, readCampus, withCampus } from "./campuses.js";
-import { amountOf, setupGuide } from "./listing.js";
+import { amountOf, conditions, listingTraits, setupGuide } from "./listing.js";
 import { mediaFields, setupMedia } from "./photos.js";
 export { auth, verify, editor };
 
@@ -61,6 +61,41 @@ async function confirmSession(form, requireVerified) {
   if (requireVerified && !profile.is_verified) throw Error("认证状态尚未更新，请稍后重试");
   returnAfterAuth(profile);
 }
+// 独立的学校官网入口，不传递任何集市参数，也不根据跳转改变登录或认证状态。
+function schoolLink(container) {
+  container.insertAdjacentHTML("beforeend", `<div class="school-access">
+    <a href="https://cas.sysu.edu.cn/esc-sso/login" target="_blank" rel="noopener noreferrer">
+      打开中山大学统一身份认证 <span aria-hidden="true">↗</span></a>
+    <p>学校官网将在新标签页打开。集市账号独立登录，访问官网不会改变本站认证状态。请勿在集市输入 NetID 密码。</p>
+    </div>`);
+}
+
+async function addDemoPicker(form) {
+  const options = await api("/api/auth/options").catch(() => null);
+  if (!options?.demo || !form.isConnected) return;
+  form.insertAdjacentHTML("beforebegin", `<div class="role-picker" role="group" aria-label="填入演示用户名">
+      <span>演示账号</span>
+      <button type="button" data-role="buyer">买家</button>
+      <button type="button" data-role="seller">卖家</button>
+      <button type="button" data-role="admin">管理员</button>
+    </div><p class="role-hint">选角色填入用户名，再输入首次启动时设置的演示密码。</p>`);
+  const buttons = form.parentElement.querySelectorAll(".role-picker button");
+  const name = form.elements.username;
+  const sync = () => buttons.forEach(b => b.setAttribute("aria-pressed", name.value === "demo_" + b.dataset.role));
+  buttons.forEach(b => {
+    b.onclick = () => {
+      if (name.disabled) return;
+      name.value = "demo_" + b.dataset.role;
+      form.elements.password.value = "";
+      form.elements.password.focus();
+      form.querySelector("output").textContent = "";
+      sync();
+    };
+  });
+  name.addEventListener("input", sync);
+  sync();
+}
+
 function auth(context, register = false, username = "") {
   if (context.user) return returnAfterAuth(context.user);
   const form = mount(
@@ -70,7 +105,7 @@ function auth(context, register = false, username = "") {
     ${mock ? "<aside>本地演示，请使用虚构信息。<br>体验账号 buyer，密码 demo</aside>" : ""}
     <label>用户名<input name="username" value="${esc(username)}" autocomplete="username" maxlength="50" required></label>
     ${register ? '<label>昵称<input name="nickname" maxlength="50" required></label>' : ""}
-    <label>密码<input name="password" type="password" autocomplete="${register ? "new" : "current"}-password" required></label>`,
+    <label>密码${register && !mock ? "（8～128 位）" : ""}<input name="password" type="password" autocomplete="${register ? "new" : "current"}-password" required></label>`,
     register ? "注册" : "登录",
     async (data) => {
       if (form.dataset.confirming) return confirmSession(form, false);
@@ -90,23 +125,36 @@ function auth(context, register = false, username = "") {
     "afterend",
     `<button class="switch">${register ? "已有账号，去登录" : "没有账号？立即注册"}</button>`,
   );
+  if (!register) {
+    if (!mock) addDemoPicker(form);
+    schoolLink(form.parentElement);
+  }
   form.nextElementSibling.onclick = () => {
     if (!form.hasAttribute("aria-busy")) auth(context, !register);
   };
 }
 
 function verify(context) {
+  renderVerification(context);
+  schoolLink(context.app.querySelector(".panel"));
+}
+
+function renderVerification(context) {
   if (context.user.is_verified) {
     context.app.innerHTML = `<section class="panel narrow"><h1>${verification(context.user)}</h1>
     <p>当前账号已取得交易资格。</p><button class="btn">返回</button></section>`;
     context.app.querySelector("button").onclick = () => returnAfterAuth(context.user);
     return;
   }
+  if (!mock && !context.user.demo_verification) {
+    context.app.innerHTML = '<section class="panel narrow"><h1>校园邮箱认证</h1><p>当前尚未开放校园邮件服务。课堂练习请使用演示库。</p><a class="btn" href="/">返回集市</a></section>';
+    return;
+  }
   const form = mount(
     context,
-    "校园邮箱认证",
+    mock ? "校园邮箱认证" : "课堂演示认证",
     `
-    <aside>${mock ? "模拟模式不会发送邮件。请填入如 lin@campus.example 的虚构地址，获取后输入 123456。" : "中山大学在读学生邮箱格式为 NetID@mail2.sysu.edu.cn。请使用本人的校园邮箱收取验证码。"}</aside>
+    <aside>${mock ? "模拟模式不会发送邮件。请填入如 lin@campus.example 的虚构地址，获取后输入 123456。" : "请填写虚构邮箱，如 lin@campus.example。验证码显示在启动网站的 PowerShell 窗口，5 分钟内有效。不会发送邮件。"}</aside>
     <label>校园邮箱<input type="email" name="school_email" required maxlength="100"></label>
     <label>验证码<span class="row"><input name="code" autocomplete="one-time-code" required><button type="button" class="btn light">获取验证码</button></span></label>`,
     "确认认证",
@@ -138,7 +186,7 @@ function verify(context) {
         confirmButton.disabled = false;
         form.removeAttribute("aria-busy");
       }
-      context.toast(mock ? "演示验证码为 123456" : "验证码已发送，请查收邮件");
+      context.toast(mock ? "演示验证码为 123456" : "请到运行后端的 PowerShell 窗口查看验证码");
       form.elements.code.focus();
     });
 }
@@ -153,6 +201,8 @@ async function editor(context) {
       !["on_sale", "offline"].includes(p.status))
   )
     throw Error("只能编辑自己在售或已下架的商品");
+  if (p.moderation_reason != null)
+    throw Error("管理员已下架此商品，暂时不能编辑。请到「我的发布」查看原因。");
   const { campus, description } = readCampus(p.description);
   const original = p.image_urls || [];
   const form = mount(
@@ -163,7 +213,16 @@ async function editor(context) {
     <label>商品名称<input name="title" required maxlength="120" value="${esc(p.title)}" placeholder="例如，数据库教材"></label>
     <div class="pair"><label>分类<select name="category_id" required><option value="">选择分类</option>
       ${groups.map((g) => `<option value="${Number(g.category_id)}" ${g.category_id == p.category_id ? "selected" : ""}>${esc(g.category_name)}</option>`).join("")}</select></label>
-    <label>价格（元）<input name="price" inputmode="decimal" required value="${esc(p.price)}" placeholder="填 0 表示免费赠送"></label></div>
+    <label>成色（选填）<select name="item_condition"><option value="">请选择成色</option>
+      ${conditions.map((value) => `<option${p.item_condition === value ? " selected" : ""}>${value}</option>`).join("")}
+    </select></label></div>
+    <div class="pair">
+      <label>价格（元）<input name="price" inputmode="decimal" required maxlength="11" value="${esc(p.price)}" placeholder="填 0 表示免费赠送"></label>
+      <label>原价（元，选填）<input name="original_price" inputmode="decimal" maxlength="11" value="${esc(p.original_price)}" placeholder="购入时的价格"></label>
+    </div>
+    <label class="negotiation"><input type="checkbox" name="negotiable" ${p.negotiable ? "checked" : ""}>
+      <span>接受议价</span><small class="sub">${id ? "改价、关闭议价或下架后，原有报价失效。" : "免费赠送的商品不参与议价。"}</small>
+    </label>
     <div class="pickup">
       <label>交易地点<select name="campus" required aria-describedby="campus-info">
         <option value="" disabled ${campus ? "" : "selected"}>请选择交易校区</option>
@@ -171,6 +230,8 @@ async function editor(context) {
       </select></label>
       <small id="campus-info" class="sub" role="status"></small>
     </div>
+    <label>面交地点（选填，公开显示）<input name="meetup_location" maxlength="100"
+      value="${esc(p.meetup_location)}" placeholder="例如，图书馆正门。请勿填写电话或宿舍门牌"></label>
     <div class="description-field">
       <div class="field-heading">
         <label for="description">商品描述</label>
@@ -178,7 +239,7 @@ async function editor(context) {
       </div>
       <div class="defect-note"><strong>瑕疵提示</strong><span id="defect-tip"></span></div>
       <textarea id="description" name="description" rows="6" required aria-describedby="defect-tip guide-help"
-        placeholder="介绍商品的使用情况、配件和公共交接点，请勿填写宿舍门牌或电话">${esc(description)}</textarea>
+        placeholder="介绍商品的使用情况、配件和瑕疵，请勿填写宿舍门牌或电话">${esc(description)}</textarea>
       <small id="guide-help">模板会补充到原文末尾，空白提示行不会发布。</small>
     </div>
     <label>标签（选填）<input name="listing_tag" maxlength="50" value="${esc(p.listing_tag)}" placeholder="例如，附笔记"></label>
@@ -189,18 +250,23 @@ async function editor(context) {
       const amount = amountOf(data.price);
       if (!amount)
         throw Error("请输入非负金额，整数最多 8 位，小数最多 2 位");
-      const images = readImages();
+      const originalPrice = data.original_price.trim() ? amountOf(data.original_price) : null;
+      if (originalPrice === "") throw Error("原价应为非负金额，整数最多 8 位，小数最多 2 位");
       const body = {
         title: data.title.trim(),
         description: withCampus(cleanDescription(data.description), data.campus),
         category_id: Number(data.category_id),
         price: amount,
+        original_price: originalPrice,
+        item_condition: data.item_condition || null,
+        negotiable: data.negotiable === "on" && amount !== "0.00",
+        meetup_location: data.meetup_location.trim() || null,
         listing_tag: data.listing_tag.trim() || null,
-        image_urls: images,
       };
       if (!body.title) throw Error("请填写商品名称");
       if (new TextEncoder().encode(body.description).length > 65535)
         throw Error("描述超过数据库容量，请适当缩短");
+      body.image_urls = await readImages();
       await api(id ? "/api/products/" + id : "/api/products", {
         method: id ? "PATCH" : "POST",
         body,
@@ -211,6 +277,23 @@ async function editor(context) {
   );
   const cleanDescription = setupGuide(form);
   const readImages = setupMedia(form, original);
+  const traits = document.createElement("div");
+  form.querySelector(".preview-card .caption").append(traits);
+  const { item_condition, original_price, price, negotiable } = form.elements;
+  function showTraits() {
+    const amount = amountOf(price.value);
+    negotiable.disabled = amount === "0.00";
+    if (negotiable.disabled) negotiable.checked = false;
+    traits.innerHTML = listingTraits({
+      item_condition: item_condition.value,
+      original_price: original_price.value,
+      price: amount,
+      negotiable: negotiable.checked,
+    });
+  }
+  for (const input of [item_condition, original_price, price, negotiable])
+    input.addEventListener("input", showTraits);
+  showTraits();
   const select = form.elements.campus;
   function showDistrict() {
     const district = campuses.get(select.value);

@@ -1,0 +1,18 @@
+.stat-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.stat-breakdown-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.stat-breakdown-grid > .card { min-width: 0; }
+.stat-breakdown-chart { height: 300px; }
+.stat-metric-label { display: grid; gap: 5px; font-size: 11px; color: var(--muted); min-width: 118px; }
+.stat-metric-label select { min-height: 36px; padding: 6px 10px; font-size: 12px; }
+.stat-table caption { text-align: left; font-weight: 700; margin-bottom: 8px; color: var(--ink); }
+.stat-table-scroll:focus-visible { outline: 2px solid var(--brand); outline-offset: 4px; }
+.stat-daily-scroll { max-height: 330px; }
+.stat-daily-scroll thead { position: sticky; top: 0; background: var(--surface, #fffdf8); }
+.stat-table .stat-table-empty { text-align: center; color: var(--muted); padding: 24px 8px; }
+#stat-grouping-note { margin: -8px 0 0; }
+@media (max-width: 1000px) { .stat-breakdown-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) {
+  .stat-kpi-grid { grid-template-columns: minmax(0, 1fr); }
+  .stat-breakdown-chart { height: 280px; }
+  .stat-metric-label { width: 100%; margin-top: 8px; }
+}

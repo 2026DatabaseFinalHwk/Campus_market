@@ -5,6 +5,7 @@ import {
 } from "./trade-api.js";
 import {
   initMockToolbar,
+  loginUrl,
   renderTradeNav,
   tradeUrl,
   verifyUrl,
@@ -115,8 +116,8 @@ function showPageError(error) {
     showFatal({
       title: "请先登录",
       message: "登录后才能查看钱包和资金流水。",
-      primaryHref: "/",
-      primaryLabel: "返回登录入口",
+      primaryHref: loginUrl(),
+      primaryLabel: "去登录",
     });
     return;
   }
