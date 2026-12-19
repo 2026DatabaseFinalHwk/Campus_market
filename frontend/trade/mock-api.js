@@ -1137,12 +1137,27 @@ export async function getAdminStatistics(scenario, options = {}) {
   if (startDate > endDate) {
     throw new ApiError(400, "INVALID_DATE_RANGE", "开始日期不能晚于结束日期");
   }
+  const startMs = Date.parse(`${startDate}T00:00:00Z`);
+  const endMs = Date.parse(`${endDate}T00:00:00Z`);
+  const dayCount = Math.round((endMs - startMs) / 86400000) + 1;
+  if (dayCount > 366) {
+    throw new ApiError(400, "INVALID_DATE_RANGE", "每次最多查看 366 个自然日，请缩小日期区间");
+  }
+  const dateKeyOf = (value) => {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return null;
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
+    }).formatToParts(date);
+    const part = (type) => parts.find((item) => item.type === type).value;
+    return `${part("year")}-${part("month")}-${part("day")}`;
+  };
 
   const completed = state.orders.filter((order) => {
     if (order.status !== "completed" || !order.completed_at) {
       return false;
     }
-    const dateKey = localDateKey(order.completed_at);
+    const dateKey = dateKeyOf(order.completed_at);
     return dateKey !== null && dateKey >= startDate && dateKey <= endDate;
   });
 
@@ -1151,8 +1166,42 @@ export async function getAdminStatistics(scenario, options = {}) {
     0,
   );
 
+  const daily = new Map(Array.from({ length: dayCount }, (_, index) => [
+    new Date(startMs + index * 86400000).toISOString().slice(0, 10),
+    { completed_orders: 0, cents: 0 },
+  ]));
+  const categories = new Map();
+  const campuses = new Map();
+  let legacyOrders = 0;
+  for (const order of completed) {
+    const product = state.products[order.product_id] ?? {};
+    const category = order.category_snapshot || product.category_name || "未标注";
+    const suffix = String(product.description ?? "").replace(/\r\n/g, "\n").trimEnd()
+      .split("\n\n交易校区：").at(-1);
+    const legacyCampus = ["南校园", "北校园", "东校园", "深圳校区", "珠海校区"].includes(suffix)
+      ? suffix : null;
+    const campus = order.campus_snapshot || legacyCampus || "未标注";
+    legacyOrders += Number(order.category_snapshot == null || order.campus_snapshot == null);
+    for (const [target, key] of [[daily, dateKeyOf(order.completed_at)], [categories, category], [campuses, campus]]) {
+      const entry = target.get(key) ?? { completed_orders: 0, cents: 0 };
+      entry.completed_orders += 1;
+      entry.cents += parseCents(order.deal_price) ?? 0;
+      target.set(key, entry);
+    }
+  }
+  const share = (value, total) => total ? Number((value * 100 / total).toFixed(2)) : 0;
+  const grouped = (source, name) => [...source.entries()]
+    .sort((a, b) => b[1].cents - a[1].cents || a[0].localeCompare(b[0]))
+    .map(([label, item]) => ({ [name]: label, completed_orders: item.completed_orders,
+      turnover: centsToString(item.cents), count_share: share(item.completed_orders, completed.length),
+      turnover_share: share(item.cents, turnoverCents) }));
   return {
-    completed_orders: completed.length,
-    turnover: centsToString(turnoverCents),
+    start_date: startDate, end_date: endDate,
+    completed_orders: completed.length, turnover: centsToString(turnoverCents),
+    daily: [...daily.entries()].map(([date, item]) => ({ date,
+      completed_orders: item.completed_orders, turnover: centsToString(item.cents) })),
+    categories: grouped(categories, "category_name"), campuses: grouped(campuses, "campus"),
+    legacy_orders: legacyOrders,
+    grouping_note: legacyOrders ? "部分历史订单按商品当前分类和校区归组。" : "按成交订单的分类和校区统计。",
   };
 }

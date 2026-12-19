@@ -1,7 +1,7 @@
 import { esc, icon } from "../shared/nav.js";
 import { campuses, readCampus } from "./campuses.js";
-import { priceLabel } from "./listing.js";
-import { breadcrumb, detailUrl, listState, listUrl, restoreList } from "./search.js";
+import { listingTraits, priceLabel } from "./listing.js";
+import { breadcrumb, detailUrl, listState, listUrl, restoreList, searchFilters } from "./search.js";
 import {
   api,
   gate,
@@ -36,6 +36,8 @@ function favorite(id, active) {
     ${active == null ? "disabled" : ""} aria-label="${active == null ? "正在查询收藏状态" : active ? "取消收藏" : "收藏商品"}">${icon("heart")}</button>`;
 }
 function actions(p) {
+  if (p.moderation_reason != null)
+    return `<p class="removed-note"><strong>管理员已下架</strong>${esc(p.moderation_reason || "如有疑问，请联系管理员。")}</p>`;
   return ["on_sale", "offline"].includes(p.status)
     ? `<div class="row">
     <a class="btn light" href="/market/edit.html?product_id=${Number(p.product_id)}">编辑</a>
@@ -53,7 +55,8 @@ function card(p, state, user) {
       <div class="caption"><div class="card-title"><h3>${esc(p.title)}</h3>
       ${campus ? `<span class="campus">${icon("pin")}${campus}</span>` : ""}</div>
       <div class="row">${priceLabel(p.price)}${p.listing_tag ? `<small class="tag">${esc(p.listing_tag)}</small>` : ""}
-      ${mine || p.status !== "on_sale" ? `<small>${esc(statusLabel[p.status])}</small>` : ""}</div></div>
+      ${mine || p.status !== "on_sale" ? `<small>${esc(statusLabel[p.status])}</small>` : ""}</div>
+      ${listingTraits(p)}</div>
     </a>${mine ? actions(p) : favorite(id, state.source === "favorites" || (user ? p.is_favorite : false))}</article>`;
 }
 
@@ -101,15 +104,61 @@ async function categories() {
 function hero(q, category) {
   return `<section class="hero"><h1>中山大学校园二手集市</h1>
     <p>广州、深圳、珠海，三校区五校园共享闲置。</p>
-    <form class="search" action="/" role="search">${icon("search")}
+    <form id="market-search" class="search" action="/" role="search">${icon("search")}
       ${category ? `<input type="hidden" name="category_id" value="${esc(category)}">` : ""}
-      <input name="q" type="search" aria-label="搜索商品" maxlength="120" value="${esc(q)}" placeholder="搜索教材、耳机、台灯…">
+      <input name="q" type="search" aria-label="搜索商品" maxlength="120" value="${esc(q)}" placeholder="${mock ? "搜索教材、耳机、台灯…" : "搜索商品名称、描述或标签…"}">
       <button>搜索</button></form></section>`;
+}
+
+// 使用 form 关联顶部搜索框。两处提交都会带上关键词和筛选条件，回到第一页。
+function filterBar(state) {
+  const option = (value, text, selected) =>
+    `<option value="${value}"${value === selected ? " selected" : ""}>${text}</option>`;
+  const price = (name, label) => `<input form="market-search" name="${name}" inputmode="decimal"
+    aria-label="${label}（元）" placeholder="${label}" maxlength="11" value="${esc(state[name])}"
+    pattern="[0-9]{1,8}([.][0-9]{1,2})?" title="请输入非负金额，整数最多 8 位，小数最多 2 位">`;
+  return `<div class="catalog-tools" role="group" aria-label="商品筛选">
+    <label class="pickup-filter">${icon("pin")}<select form="market-search" name="campus" aria-label="交易校区">
+      <option value="">全部校区</option>
+      ${[...campuses.keys()].map((name) => option(name, name, state.campus)).join("")}
+    </select></label>
+    <div class="price-filter"><span>价格（元）</span>${price("min_price", "最低价")}<span>–</span>${price("max_price", "最高价")}</div>
+    <select form="market-search" name="sort" aria-label="商品排序">
+      ${option("latest", "最新发布", state.sort)}
+      ${option("price_asc", "价格从低到高", state.sort)}
+      ${option("price_desc", "价格从高到低", state.sort)}
+    </select>
+    <div class="filter-actions">
+      <button form="market-search" type="submit" class="btn">应用筛选</button>
+      <a href="${esc(listUrl({source: "index"}))}" aria-label="清空关键词、分类与筛选条件">重置</a>
+    </div>
+  </div>`;
+}
+
+function bindFilters(app, state) {
+  const form = app.querySelector("#market-search");
+  const { min_price: low, max_price: high } = form.elements;
+  function checkBounds() {
+    const invalid = low.value && high.value && Number(low.value) > Number(high.value);
+    high.setCustomValidity(invalid ? "最高价不能低于最低价" : "");
+  }
+  low.addEventListener("input", checkBounds);
+  high.addEventListener("input", checkBounds);
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    checkBounds();
+    if (!form.reportValidity()) return;
+    const fields = Object.fromEntries(new FormData(form));
+    if (fields.sort === "latest") fields.sort = "";
+    location.assign(listUrl({ ...state, ...fields, page: 1 }));
+  };
 }
 function profile(user) {
   return `<section class="profile"><div><h1>${esc(user.nickname)}</h1>
-    <a class="sub" href="/market/verify.html">${verification(user)} ${user.is_verified ? "" : " · 去认证 →"}</a></div>
-    <div class="row"><a class="btn light" data-trade href="${tradeLink("wallet")}">我的钱包</a>
+    <span class="sub">用户编号 #${Number(user.user_id)}</span>
+    <a class="sub" href="${esc(gate("verify"))}">${verification(user)} ${user.is_verified ? "" : " · 去认证 →"}</a></div>
+    <div class="row">${mock ? "" : '<a class="btn light" href="/market/profile.html">个人资料</a><a class="btn light" href="/market/inbox.html">我的消息</a>'}
+    <a class="btn light" data-trade href="${tradeLink("wallet")}">我的钱包</a>
     <button class="btn light" data-action="logout">退出登录</button></div></section>`;
 }
 async function catalog({ page, app, user }) {
@@ -120,7 +169,7 @@ async function catalog({ page, app, user }) {
   const [groups, result] = await Promise.all([
     home ? categories() : [],
     api(paths[page], {
-      query: { page: number, page_size: 12, ...(home ? { q, category_id } : {}) },
+      query: { page: number, page_size: 12, ...searchFilters(state) },
     }),
   ]);
   const { items, total, page_size } = result;
@@ -147,7 +196,7 @@ async function catalog({ page, app, user }) {
       ? "我的发布"
       : "我的收藏";
   const empty = home
-    ? "没有找到相关商品，换个关键词或分类试试。"
+    ? "没有找到相关商品，换个关键词或放宽筛选条件试试。"
     : page === "mine"
       ? "你还没有发布过商品。"
       : "还没有收藏，点击商品右上角的爱心就能保存。";
@@ -155,6 +204,7 @@ async function catalog({ page, app, user }) {
     <div class="heading"><h2>${title}</h2><span>共 ${Number(total)} 件</span>
     ${q ? `<a class="reset-search" href="${resetKeyword}">清除关键词 ×</a>` : ""}
     ${home ? `<nav class="filters" aria-label="商品分类">${filters}</nav>` : ""}</div>
+    ${home && !mock ? filterBar(state) : ""}
     ${
       items.length
         ? `<section class="grid">${items.map((p) => card(p, state, user)).join("")}</section>`
@@ -162,14 +212,36 @@ async function catalog({ page, app, user }) {
     }
     <div class="pager">${number > 1 ? `<a href="${link(category_id, number - 1)}">← 上一页</a>` : ""}
     ${number * page_size < total ? `<a href="${link(category_id, number + 1)}">下一页 →</a>` : ""}</div>`;
+  if (home && !mock) bindFilters(app, state);
   restoreList(app);
   if (home && user) loadFavorites(app);
+}
+function recentReviews(p) {
+  if (mock || !p.recent_reviews?.length) return "";
+  const entries = p.recent_reviews.map((review) => {
+    const date = (review.created_at || "").slice(0, 10);
+    const score = Number(review.rating);
+    return `<li>
+      <div class="review-meta"><span aria-hidden="true">${"★".repeat(score)}${"☆".repeat(5 - score)}</span>
+      <strong>${score} 分</strong><time datetime="${esc(date)}">${esc(date)}</time></div>
+      <p>${esc(review.content || "买家只打了分，没有写下评价。")}</p>
+    </li>`;
+  });
+  return `<section class="panel seller-reviews" aria-labelledby="review-title">
+    <h2 id="review-title">卖家近期评价</h2>
+    <ul>${entries.join("")}</ul>
+  </section>`;
 }
 async function detail({ app, user }) {
   const id = productId(params.get("product_id"));
   const p = await api("/api/products/" + id);
   if (productId(p.product_id) !== id) throw Error("返回的商品编号不一致，请重新加载");
   const own = user && Number(user.user_id) === Number(p.seller_id);
+  const available = p.status === "on_sale" && p.can_purchase !== false;
+  const afterLogin = (href) => esc(user ? href : gate("login", href));
+  const inbox = "/market/inbox.html?product_id=" + id;
+  const consult = p.negotiable && Number(p.price) > 0 ? "咨询与议价" : "咨询卖家";
+  const report = mock || own || p.status === "offline" ? "" : `<a class="report-listing" href="${afterLogin(tradeLink("report", id))}">举报商品</a>`;
   const images = (p.image_urls || []).filter(imagePath);
   const rating =
     p.star_rating == null || !Number(p.review_count)
@@ -181,15 +253,22 @@ async function detail({ app, user }) {
   app.innerHTML = `<a class="crumb" href="${esc(back.href)}">← ${back.text}</a>
     <article class="panel product"><div><div class="cover">${photo(p, images[0])}</div>
     ${images.length > 1 ? `<div class="thumbs">${images.map((src, i) => `<button aria-label="第 ${i + 1} 张图片">${photo(p, src)}</button>`).join("")}</div>` : ""}</div>
-    <div><div class="row"><small class="tag">${esc(statusLabel[p.status])}</small>商品 #${Number(id)}</div>
-    <h1>${esc(p.title)}</h1>${priceLabel(p.price)} ${p.listing_tag ? `<span class="tag">${esc(p.listing_tag)}</span>` : ""}
+    <div><div class="row"><small class="tag">${esc(statusLabel[p.status])}</small>商品 #${Number(id)}${report}</div>
+    <h1>${esc(p.title)}</h1>
+    <div class="row listing-price">${priceLabel(p.price)}${p.listing_tag ? `<span class="tag">${esc(p.listing_tag)}</span>` : ""}</div>
+    ${listingTraits(p)}
+    ${!mock && !own && available && p.negotiated_price != null ? `<div class="agreed-price">你的议定价 ${priceLabel(p.negotiated_price)}</div>` : ""}
     <div class="location">${icon("pin")}<strong>${campus || "交易校区待确认"}</strong>
-    ${campus ? `<span>${campuses.get(campus)}</span>` : ""}</div>
+    ${campus ? `<span>${campuses.get(campus)}</span>` : ""}
+    ${p.meetup_location ? `<span class="meetup">面交地点 · ${esc(p.meetup_location)}</span>` : ""}</div>
     <p class="description">${esc(description || "卖家还没有填写描述。")}</p>
-    <p class="seller">校园卖家 #${Number(p.seller_id)}　${rating}</p>
-    <div class="row">${own ? actions(p) : p.status === "on_sale" ? `<a class="btn" data-trade="${Number(id)}" href="${tradeLink("checkout", id)}">去结算 ${icon("arrow")}</a>` : "当前无法购买"}
+    <p class="seller">校园卖家 <strong>${!mock && p.seller_nickname ? esc(p.seller_nickname) : "#" + Number(p.seller_id)}</strong>　${rating}</p>
+    <div class="row product-actions">${own ? actions(p) : available ? `<a class="btn" data-trade="${Number(id)}" href="${tradeLink("checkout", id)}">去结算 ${icon("arrow")}</a>` : "当前无法购买"}
+    ${!mock && own ? '<a class="btn light" href="/market/inbox.html">回复咨询</a>' : ""}
+    ${!mock && !own && available ? `<a class="btn light" href="${afterLogin(inbox)}">${consult}</a>` : ""}
     ${favorite(id, user ? p.is_favorite : false)}</div>
-    ${mock && !own && p.status === "on_sale" ? '<p class="sub">' + ([101, 105].includes(id) ? "联合预览使用 B 组的模拟买家，需在结算页再次确认。" : "此样例仅供浏览。模拟结算请选数据库教材或英语四级真题。") + "</p>" : ""}</div></article>`;
+    ${mock && !own && p.status === "on_sale" ? '<p class="sub">' + ([101, 105].includes(id) ? "联合预览使用 B 组的模拟买家，需在结算页再次确认。" : "此样例仅供浏览。模拟结算请选数据库教材或英语四级真题。") + "</p>" : ""}</div></article>
+    ${recentReviews(p)}`;
   if (user) loadFavorites(app);
   app.querySelectorAll(".thumbs button").forEach(
     (button) =>

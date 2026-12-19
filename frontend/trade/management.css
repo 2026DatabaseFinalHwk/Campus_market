@@ -1,0 +1,126 @@
+.console,
+dialog {
+  margin-top: 22px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--ink);
+}
+.console { overflow: hidden; }
+.sections, .lookup, .summary, .controls, #pagination, .tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.sections {
+  border-bottom: 1px solid var(--line);
+  padding-inline: 22px;
+  gap: 28px;
+}
+.sections a {
+  color: var(--muted);
+  font-weight: 600;
+  text-decoration: none;
+  padding: 16px 2px;
+  border-bottom: 3px solid transparent;
+}
+.sections [aria-current], .sections a:hover {
+  color: var(--brand-dark);
+  border-color: var(--brand);
+}
+.lookup { padding: 20px 22px 8px; }
+.lookup input[type=search], .lookup select, #reason {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-strong);
+  padding: 10px 14px;
+  color: var(--ink);
+  min-width: 0;
+}
+.lookup input[type=search] { flex: 1 1 15rem; }
+.lookup select { max-width: 100%; }
+.lookup a, .summary a, .record a:not(.button) {
+  color: var(--brand-dark);
+  text-underline-offset: 3px;
+}
+.summary {
+  padding: 4px 22px 12px;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 13px;
+}
+.summary p, .record p, .record h2 { margin: 0; }
+#feedback, #failure {
+  border-radius: var(--radius-sm);
+  background: var(--success-soft);
+  color: var(--success);
+  margin: 0 22px 14px;
+  padding: 9px 14px;
+}
+#failure {
+  color: var(--danger);
+  background: var(--danger-soft);
+  margin: 10px 0;
+}
+.record {
+  display: grid;
+  align-items: center;
+  gap: 12px 22px;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  padding: 17px 22px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.record h2 { font-size: 16px; line-height: 1.55; }
+.record p { font-size: 13px; color: var(--muted); margin-top: 4px; }
+.record .detail { color: var(--ink-soft); white-space: pre-wrap; }
+.record .flag {
+  justify-self: start;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--brand-dark);
+  background: var(--brand-soft);
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+.record .warn { color: var(--danger); background: var(--danger-soft); }
+.tools { justify-content: flex-end; gap: 12px; font-size: 13px; }
+.tools:empty { display: none; }
+#pagination {
+  justify-content: center;
+  padding: 18px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+#pagination:empty { display: none; }
+#records:empty::after {
+  content: "没有符合条件的记录，请调整筛选条件。";
+  color: var(--muted);
+  display: block;
+  padding: 50px 18px;
+  text-align: center;
+}
+dialog { width: min(450px, 94vw); margin: auto; padding: 24px; box-shadow: var(--shadow-md); }
+dialog::backdrop { background: rgba(10, 35, 27, .42); }
+dialog h2 { margin: 0 0 10px; font-size: 22px; }
+#subject { font-weight: 600; overflow-wrap: anywhere; }
+#effect { color: var(--ink-soft); }
+#reason { width: 100%; display: block; margin-top: 6px; resize: vertical; }
+.controls { margin-top: 16px; justify-content: flex-end; }
+@media (max-width: 780px) {
+  .record { grid-template-columns: 1fr auto; align-items: start; }
+  .tools { grid-column: 1 / -1; justify-content: start; }
+}
+@media (max-width: 560px) {
+  .sections { gap: 0; padding-inline: 8px; justify-content: space-around; font-size: 13px; }
+  .sections a { padding: 12px 2px; }
+  .lookup, .summary, .record { padding-inline: 14px; }
+  .lookup input[type=search] { flex-basis: 100%; }
+  .lookup select { flex: 1; padding-inline: 8px; }
+  .lookup .button { padding-inline: 12px; }
+  .record h2 { font-size: 15px; }
+  .record { gap: 10px; }
+  .trade-tabs__account { display: none; }
+}

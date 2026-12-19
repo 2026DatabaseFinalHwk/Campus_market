@@ -7,6 +7,7 @@
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./trade.css" />
     <link rel="stylesheet" href="./admin.css" />
+    <link rel="stylesheet" href="./admin-statistics.css" />
     <script src="./vendor/echarts.min.js"></script>
     <script type="module" src="./admin-statistics.js"></script>
   </head>
@@ -41,7 +42,7 @@
         <p class="eyebrow">管理员 · 交易数据</p>
         <h1>交易统计</h1>
         <p class="page-lead">
-          按完成日期查看已完成订单数和成交额。充值、取消和未完成订单不计入统计。
+          查看成交趋势、商品分类和校区分布。只统计区间内已完成的交易。
         </p>
       </div>
 
@@ -112,7 +113,7 @@
             <div>
               <p class="eyebrow">筛选</p>
               <h2 id="stat-filter-title">选择统计区间</h2>
-              <p>起止日期均包含在内；按订单完成日期统计。</p>
+              <p>起止日期均包含在内，按北京时间统计；一次最多查看 366 天。</p>
             </div>
           </div>
 
@@ -177,16 +178,56 @@
           <article class="card stat-kpi">
             <span class="stat-kpi__label">成交额</span>
             <strong id="stat-turnover">—</strong>
-            <p>仅汇总已完成订单的成交价（deal_price）</p>
+            <p>充值、取消和待交付订单不计入</p>
+          </article>
+          <article class="card stat-kpi">
+            <span class="stat-kpi__label">平均每单成交额</span>
+            <strong id="stat-average">—</strong>
+            <p>成交额 ÷ 完成订单数</p>
           </article>
         </section>
+
+        <p id="stat-empty" class="inline-alert" role="status" hidden>这段时间还没有完成的交易。可以扩大日期区间再查看。</p>
+        <p id="stat-grouping-note" class="form-hint"></p>
+
+        <div class="stat-breakdown-grid">
+          <section class="card stat-chart-card" aria-labelledby="stat-category-title">
+            <div class="panel-heading">
+              <div><p class="eyebrow">商品分类</p><h2 id="stat-category-title">成交构成</h2></div>
+              <label class="stat-metric-label">占比指标
+                <select id="stat-category-metric" class="text-input">
+                  <option value="completed_orders">订单数占比</option>
+                  <option value="turnover">成交额占比</option>
+                </select>
+              </label>
+            </div>
+            <div id="stat-category-chart" class="stat-chart stat-breakdown-chart" role="img" aria-label="商品分类成交占比，数据见下方明细"></div>
+            <div class="stat-table-scroll" tabindex="0" role="region" aria-label="分类成交明细，可横向滚动">
+              <table class="stat-table"><caption>分类成交明细</caption>
+                <thead><tr><th scope="col">分类</th><th scope="col">订单数</th><th scope="col">订单占比</th><th scope="col">成交额</th><th scope="col">金额占比</th></tr></thead>
+                <tbody id="stat-category-body"></tbody>
+              </table>
+            </div>
+          </section>
+          <section class="card stat-chart-card" aria-labelledby="stat-campus-title">
+            <div class="panel-heading"><div><p class="eyebrow">交易校区</p><h2 id="stat-campus-title">校区成交分布</h2><p>缺少校区信息的交易归入“未标注”。</p></div></div>
+            <div id="stat-campus-chart" class="stat-chart stat-breakdown-chart" role="img" aria-label="校区完成订单和成交额，数据见下方明细"></div>
+            <div class="stat-table-scroll" tabindex="0" role="region" aria-label="校区成交明细，可横向滚动">
+              <table class="stat-table"><caption>校区成交明细</caption>
+                <thead><tr><th scope="col">校区</th><th scope="col">订单数</th><th scope="col">订单占比</th><th scope="col">成交额</th><th scope="col">金额占比</th></tr></thead>
+                <tbody id="stat-campus-body"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+        <p id="stat-breakdown-fallback" class="inline-alert inline-alert--warning" hidden>图表暂不可用，分类与校区的完整数据已在明细表中列出。</p>
 
         <section class="card stat-chart-card" aria-labelledby="stat-chart-title">
           <div class="panel-heading">
             <div>
               <p class="eyebrow">趋势</p>
-              <h2 id="stat-chart-title">近 7 天完成订单</h2>
-              <p id="stat-chart-range">统计截至结束日期的最近 7 个自然日，含结束日期。</p>
+              <h2 id="stat-chart-title">所选区间每日趋势</h2>
+              <p id="stat-chart-range">没有成交的日期也会显示为零。</p>
             </div>
           </div>
 
@@ -194,7 +235,7 @@
             id="stat-chart"
             class="stat-chart"
             role="img"
-            aria-label="近 7 天完成订单数和成交额趋势图"
+            aria-label="所选区间完成订单数和成交额趋势图"
           ></div>
           <p
             id="stat-chart-fallback"
@@ -205,8 +246,8 @@
           </p>
 
           <div class="stat-daily-wrap">
-            <h3>近 7 天按日明细</h3>
-            <div class="stat-table-scroll">
+            <h3>按日明细</h3>
+            <div class="stat-table-scroll stat-daily-scroll" tabindex="0" role="region" aria-label="每日成交明细，可滚动">
               <table class="stat-table">
                 <thead>
                   <tr>

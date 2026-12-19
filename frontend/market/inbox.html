@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>消息中心 · 中大集市</title>
+    <link rel="icon" href="/market/assets/logo.svg" />
+    <link rel="stylesheet" href="/shared/base.css" />
+    <link rel="stylesheet" href="/market/market.css" />
+    <link rel="stylesheet" href="/market/inbox.css" />
+    <script type="module" src="/market/inbox.js"></script>
+  </head>
+  <body>
+    <header id="cm-nav"></header>
+    <main id="inbox">
+      <div class="inbox-head">
+        <h1>消息中心</h1>
+        <span id="summary" role="status">正在读取…</span>
+        <button id="refresh" type="button" class="btn light">刷新</button>
+      </div>
+      <p id="notice" role="alert" hidden></p>
+      <div class="mailbox">
+        <section class="threads" aria-label="会话">
+          <div id="filters" role="group" aria-label="筛选会话">
+            <button data-kind="all" aria-pressed="true">全部</button>
+            <button data-kind="unread" aria-pressed="false">未读</button>
+            <button data-kind="inquiry" aria-pressed="false">咨询</button>
+            <button data-kind="order" aria-pressed="false">订单</button>
+          </div>
+          <nav id="conversations" aria-label="消息列表"></nav>
+        </section>
+        <section class="room" aria-label="商品私信">
+          <a class="back" href="/market/inbox.html">‹ 全部消息</a>
+          <div class="empty-room" id="intro">
+            <img src="/market/assets/logo.svg" width="52" height="52" alt="" />
+            <h2>从一件心仪的商品聊起</h2>
+            <p>在商品详情页联系卖家，或从左侧打开已有会话。<br />订单留言会在对应的订单详情中打开。</p>
+            <a class="btn light" href="/">去逛集市</a>
+          </div>
+          <div id="chat" hidden>
+            <div id="peer"></div>
+            <div class="history">
+              <button type="button" id="older" hidden>查看更早的消息</button>
+              <div id="messages" role="log" aria-label="聊天记录"></div>
+            </div>
+            <div id="bargain"></div>
+            <form id="compose" hidden>
+              <textarea required aria-label="私信内容" rows="2" maxlength="500" placeholder="问问商品细节或面交地点，勿透露密码、验证码"></textarea>
+              <button class="btn" type="submit">发送</button>
+            </form>
+          </div>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>

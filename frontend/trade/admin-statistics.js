@@ -4,6 +4,7 @@ import {
 } from "./trade-api.js";
 import {
   initMockToolbar,
+  loginUrl,
   renderTradeNav,
   tradeUrl,
   verifyUrl,
@@ -37,6 +38,15 @@ const dom = {
   chartFallback: document.getElementById("stat-chart-fallback"),
   chartRange: document.getElementById("stat-chart-range"),
   dailyBody: document.getElementById("stat-daily-body"),
+  average: document.getElementById("stat-average"),
+  empty: document.getElementById("stat-empty"),
+  groupingNote: document.getElementById("stat-grouping-note"),
+  categoryChart: document.getElementById("stat-category-chart"),
+  categoryMetric: document.getElementById("stat-category-metric"),
+  categoryBody: document.getElementById("stat-category-body"),
+  campusChart: document.getElementById("stat-campus-chart"),
+  campusBody: document.getElementById("stat-campus-body"),
+  breakdownFallback: document.getElementById("stat-breakdown-fallback"),
 };
 
 const state = {
@@ -44,6 +54,8 @@ const state = {
   busy: false,
   requestId: 0,
   chart: null,
+  breakdownCharts: new Map(),
+  summary: null,
 };
 
 const pad2 = (value) => String(value).padStart(2, "0");
@@ -84,14 +96,10 @@ function addDays(date, days) {
 }
 
 function todayDate() {
-  const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
-}
-
-function lastSevenDays(endDate) {
-  return Array.from({ length: 7 }, (_, index) =>
-    toDateInputValue(addDays(endDate, index - 6)),
-  );
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai",
+    year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+  const part = (type) => parts.find((item) => item.type === type).value;
+  return parseDateInput(`${part("year")}-${part("month")}-${part("day")}`);
 }
 
 function setView(view) {
@@ -137,8 +145,8 @@ function showPageError(error) {
     showFatal({
       title: "请先登录",
       message: "登录后才能确认管理员身份并查看交易统计。",
-      primaryHref: "/",
-      primaryLabel: "返回登录入口",
+      primaryHref: loginUrl(),
+      primaryLabel: "去登录",
     });
     return;
   }
@@ -194,6 +202,8 @@ function readRange() {
   if (startDate.getTime() > endDate.getTime()) {
     return { error: "开始日期不能晚于结束日期。" };
   }
+  const span = (Date.parse(`${dom.endDate.value}T00:00:00Z`) - Date.parse(`${dom.startDate.value}T00:00:00Z`)) / 86400000;
+  if (span >= 366) return { error: "每次最多查看 366 个自然日，请缩小日期区间。" };
   return {
     startDate,
     endDate,
@@ -205,6 +215,10 @@ function readRange() {
 function renderKpis(range, startValue, endValue) {
   dom.completedOrders.textContent = String(range.completed_orders ?? 0);
   dom.turnover.textContent = formatAmount(range.turnover);
+  const count = Number(range.completed_orders ?? 0);
+  dom.average.textContent = count ? formatAmount((Number(range.turnover) / count).toFixed(2)) : "—";
+  dom.empty.hidden = count > 0;
+  dom.groupingNote.textContent = range.grouping_note ?? "按完成日期统计，缺少分类或校区时归为未标注。";
   dom.rangeLabel.textContent =
     startValue === endValue
       ? `统计日期：${startValue}`
@@ -227,11 +241,11 @@ function renderDailyTable(daily) {
   }
 }
 
-function renderChart(daily, endValue) {
+function renderChart(daily, startValue, endValue) {
   const hasEcharts = Boolean(globalThis.echarts);
   dom.chartFallback.hidden = hasEcharts;
   dom.chart.hidden = !hasEcharts;
-  dom.chartRange.textContent = `统计截至 ${endValue} 的最近 7 个自然日，含结束日期。`;
+  dom.chartRange.textContent = `${startValue} 至 ${endValue}，共 ${daily.length} 天；无成交日期记为零。`;
 
   const totalOrders = daily.reduce(
     (sum, day) => sum + Number(day.completed_orders ?? 0),
@@ -249,7 +263,7 @@ function renderChart(daily, endValue) {
   }, 0);
   dom.chart.setAttribute(
     "aria-label",
-    `近 7 天完成订单 ${totalOrders} 笔，成交额 ${formatAmount(
+    `所选区间完成订单 ${totalOrders} 笔，成交额 ${formatAmount(
       (totalTurnoverCents / 100).toFixed(2),
     )}。详见下方按日明细表。`,
   );
@@ -272,8 +286,10 @@ function renderChart(daily, endValue) {
   state.chart.setOption(
     {
       animation: !reduceMotion,
+      aria: { enabled: true },
       color: ["#1f6f57", "#b9632a"],
-      grid: { left: 52, right: 62, top: 62, bottom: 36 },
+      grid: { left: 52, right: 62, top: 62, bottom: daily.length > 31 ? 70 : 36 },
+      dataZoom: daily.length > 31 ? [{ type: "slider", bottom: 5, height: 18 }, { type: "inside" }] : [],
       legend: {
         top: 4,
         right: 4,
@@ -342,7 +358,7 @@ function renderChart(daily, endValue) {
           name: "成交额",
           type: "line",
           yAxisIndex: 1,
-          smooth: true,
+          smooth: false,
           symbol: "circle",
           symbolSize: 7,
           lineStyle: { width: 3, color: "#b9632a" },
@@ -355,6 +371,78 @@ function renderChart(daily, endValue) {
     true,
   );
   state.chart.resize();
+}
+
+function renderGroupTable(target, entries, field) {
+  target.replaceChildren();
+  if (!entries.length) {
+    const row = document.createElement("tr");
+    const cell = document.createElement("td");
+    cell.colSpan = 5; cell.className = "stat-table-empty";
+    cell.textContent = "所选区间暂无已完成交易";
+    row.append(cell); target.append(row); return;
+  }
+  for (const entry of entries) {
+    const row = document.createElement("tr");
+    for (const value of [entry[field], Number(entry.completed_orders ?? 0),
+      `${Number(entry.count_share ?? 0).toFixed(2)}%`, formatAmount(entry.turnover),
+      `${Number(entry.turnover_share ?? 0).toFixed(2)}%`]) {
+      const cell = document.createElement("td"); cell.textContent = String(value); row.append(cell);
+    }
+    target.append(row);
+  }
+}
+
+function showBreakdownChart(target, options, empty, emptyLabel = "暂无已完成交易") {
+  if (!globalThis.echarts) { target.hidden = true; dom.breakdownFallback.hidden = false; return; }
+  try {
+    target.hidden = false;
+    if (!state.breakdownCharts.has(target)) state.breakdownCharts.set(target, globalThis.echarts.init(target));
+    const chart = state.breakdownCharts.get(target);
+    chart.setOption({ animation: !globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches,
+      aria: { enabled: true }, color: ["#1f6f57", "#b9632a", "#8ba661", "#6496a4", "#b08cbb", "#aaa39a"],
+      ...options,
+      graphic: empty ? [{ type: "text", left: "center", top: "center",
+        style: { text: emptyLabel, fill: "#66736c", fontSize: 14 } }] : [],
+    }, true);
+    chart.resize();
+  } catch {
+    target.hidden = true; dom.breakdownFallback.hidden = false;
+  }
+}
+
+function renderBreakdowns(summary) {
+  const categories = Array.isArray(summary.categories) ? summary.categories : [];
+  const campuses = Array.isArray(summary.campuses) ? summary.campuses : [];
+  renderGroupTable(dom.categoryBody, categories, "category_name");
+  renderGroupTable(dom.campusBody, campuses, "campus");
+  dom.breakdownFallback.hidden = true;
+  const metric = dom.categoryMetric.value;
+  const label = metric === "turnover" ? "成交额" : "完成订单数";
+  dom.categoryChart.setAttribute("aria-label", `按分类展示${label}占比，${categories.length}个分类，完整数据见分类成交明细表。`);
+  showBreakdownChart(dom.categoryChart, {
+    tooltip: { trigger: "item", renderMode: "richText", confine: true,
+      formatter: (item) => `${item.name}\n${label}：${metric === "turnover" ? formatAmount(item.value) : `${item.value} 笔`}\n占比：${item.percent}%` },
+    legend: { type: "scroll", bottom: 0, textStyle: { color: "#66736c" } },
+    series: [{ name: label, type: "pie", radius: ["42%", "65%"], center: ["50%", "44%"],
+      avoidLabelOverlap: true, stillShowZeroSum: false,
+      label: { formatter: "{b}\n{d}%", fontSize: 11, overflow: "truncate", width: 82 },
+      data: categories.map((item) => ({ name: item.category_name, value: Number(item[metric] ?? 0) })),
+    }],
+  }, !categories.length || categories.every((item) => Number(item[metric]) === 0),
+  categories.length ? "本区间成交额为零" : "暂无已完成交易");
+  dom.campusChart.setAttribute("aria-label", `校区成交分布，共${campuses.length}个校区分组，完整数据见校区成交明细表。`);
+  showBreakdownChart(dom.campusChart, {
+    tooltip: { trigger: "axis", renderMode: "richText", confine: true },
+    legend: { top: 0, data: ["完成订单数", "成交额（元）"] },
+    grid: { left: 42, right: 60, top: 58, bottom: 38 },
+    xAxis: { type: "category", data: campuses.map((item) => item.campus), axisLabel: { fontSize: 11, interval: 0 } },
+    yAxis: [{ type: "value", name: "订单数", minInterval: 1 }, { type: "value", name: "成交额（元）", splitLine: { show: false } }],
+    series: [
+      { name: "完成订单数", type: "bar", barMaxWidth: 25, data: campuses.map((item) => Number(item.completed_orders)) },
+      { name: "成交额（元）", type: "bar", yAxisIndex: 1, barMaxWidth: 25, data: campuses.map((item) => Number(item.turnover)) },
+    ],
+  }, !campuses.length);
 }
 
 async function loadStatistics({ initial = false } = {}) {
@@ -381,36 +469,21 @@ async function loadStatistics({ initial = false } = {}) {
   }
 
   try {
-    const days = lastSevenDays(range.endDate);
-    const [summary, dailyResults] = await Promise.all([
-      getAdminStatistics({
-        start_date: range.startValue,
-        end_date: range.endValue,
-      }),
-      Promise.all(
-        days.map((date) =>
-          getAdminStatistics({
-            start_date: date,
-            end_date: date,
-          }),
-        ),
-      ),
-    ]);
+    const summary = await getAdminStatistics({ start_date: range.startValue, end_date: range.endValue });
     if (requestId !== state.requestId) {
       return;
     }
 
-    const daily = days.map((date, index) => ({
-      date,
-      completed_orders: dailyResults[index].completed_orders,
-      turnover: dailyResults[index].turnover,
-    }));
+    const daily = Array.isArray(summary.daily) ? summary.daily : [];
+    state.summary = summary;
 
     updateUrl(range.startValue, range.endValue);
     renderKpis(summary, range.startValue, range.endValue);
     renderDailyTable(daily);
     setView("view");
-    renderChart(daily, range.endValue);
+    try { renderChart(daily, range.startValue, range.endValue); }
+    catch { dom.chart.hidden = true; dom.chartFallback.hidden = false; }
+    renderBreakdowns(summary);
   } catch (error) {
     if (requestId !== state.requestId) {
       return;
@@ -503,7 +576,17 @@ function bindEvents() {
 
   globalThis.addEventListener("resize", () => {
     state.chart?.resize();
+    state.breakdownCharts.forEach((chart) => chart.resize());
   });
+  dom.categoryMetric.addEventListener("change", () => {
+    if (state.summary) renderBreakdowns(state.summary);
+  });
+  if (globalThis.ResizeObserver) {
+    const observer = new ResizeObserver(() => {
+      state.chart?.resize(); state.breakdownCharts.forEach((chart) => chart.resize());
+    });
+    observer.observe(dom.view);
+  }
 }
 
 function chooseInitialRange() {

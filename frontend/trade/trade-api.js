@@ -1,10 +1,8 @@
 /**
  * 前端 B 的交易请求层。
  *
- * 默认使用 mock-api.js 的本地模拟后端；正式联调时把 DEFAULT_API_MODE
- * 改为 "live"，页面会调用同源 Flask 接口。开发期也可在 URL 上加
- * api_mode=live 或 api_mode=mock 临时覆盖默认模式（例如
- * /trade/orders.html?api_mode=live）。
+ * 默认请求同源 Flask。仅本机 8000 端口预览或指定模拟场景时默认使用样例。
+ * 本机可以用 api_mode=live 或 api_mode=mock 显式选择，局域网访问始终使用 Flask。
  *
  * 页面只依赖这里导出的函数，不直接访问 mock 或 HTTP 实现。
  */
@@ -13,17 +11,6 @@ import { ApiError } from "./api-error.js";
 import { requestJson } from "./trade-http.js";
 
 export { ApiError };
-
-const DEFAULT_API_MODE = "mock";
-const requestedApiMode = new URLSearchParams(
-  globalThis.location?.search ?? "",
-).get("api_mode");
-const effectiveApiMode = ["mock", "live"].includes(requestedApiMode)
-  ? requestedApiMode
-  : DEFAULT_API_MODE;
-
-/** 是否读取本地模拟数据。为 false 时调用真实 Flask 接口。 */
-export const IS_MOCK = effectiveApiMode === "mock";
 
 export const MOCK_SCENARIOS = Object.freeze([
   { id: "normal", label: "正常买家" },
@@ -34,9 +21,14 @@ export const MOCK_SCENARIOS = Object.freeze([
 ]);
 
 const scenarioIds = new Set(MOCK_SCENARIOS.map((scenario) => scenario.id));
-const requestedScenario = new URLSearchParams(
-  globalThis.location?.search ?? "",
-).get("scenario");
+const location = globalThis.location;
+const params = new URLSearchParams(location?.search);
+const requestedScenario = params.get("scenario");
+const mode = params.get("api_mode");
+const local = ["127.0.0.1", "localhost"].includes(location?.hostname);
+export const IS_MOCK = local && mode !== "live" && (
+  mode === "mock" || location.port === "8000" || scenarioIds.has(requestedScenario)
+);
 
 /** 当前预览场景；非法值回退到 normal。真实模式下不参与请求。 */
 export const MOCK_SCENARIO = scenarioIds.has(requestedScenario)
@@ -73,11 +65,30 @@ export async function createOrder(payload) {
 
 export async function getOrders(options = {}) {
   if (IS_MOCK) {
-    return mockApi.getOrders(MOCK_SCENARIO, options);
+    if (!options.status) {
+      return mockApi.getOrders(MOCK_SCENARIO, options);
+    }
+    // 预览数据按角色分页。跨页筛选后再分页，避免当前页没有匹配项时误报空列表。
+    const first = await mockApi.getOrders(MOCK_SCENARIO, { ...options, page: 1 });
+    const size = first.page_size;
+    const all = [...first.items];
+    for (let page = 2; page <= Math.ceil(first.total / size); page += 1) {
+      const next = await mockApi.getOrders(MOCK_SCENARIO, { ...options, page });
+      all.push(...next.items);
+    }
+    const rows = all.filter((order) => order.status === options.status);
+    const page = Number(options.page) || 1;
+    return {
+      items: rows.slice((page - 1) * size, page * size),
+      total: rows.length,
+      page,
+      page_size: size,
+    };
   }
   return requestJson("/api/orders", {
     query: {
       side: options.side,
+      status: options.status,
       page: options.page,
       page_size: options.page_size,
     },

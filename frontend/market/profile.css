@@ -1,0 +1,78 @@
+main { max-width: 1030px; }
+.account-heading,
+.intro-heading,
+.avatar-controls {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+}
+.account-heading { margin: 6px 0 22px; }
+#logout, #remove {
+  color: var(--muted);
+  font-size: 14px;
+  padding: 10px 0;
+}
+#logout:hover, #remove:hover { color: var(--orange); }
+.account-layout {
+  display: grid;
+  grid-template-columns: minmax(255px, 32%) minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+}
+.identity {
+  text-align: center;
+  background: linear-gradient(#e3efde 96px, white 96px);
+  padding: 40px 22px 22px;
+}
+.portrait {
+  display: grid;
+  place-items: center;
+  width: 104px;
+  height: 104px;
+  margin: 0 auto 14px;
+  overflow: hidden;
+  border-radius: 50%;
+  border: 4px solid white;
+  font-weight: 700;
+  font-size: 36px;
+  color: white;
+  background: var(--green);
+}
+.portrait img { width: 100%; height: 100%; object-fit: cover; }
+.identity p { margin: 6px auto 12px; }
+#verification { display: inline-block; font-weight: 600; }
+.avatar-controls { justify-content: center; flex-wrap: wrap; margin-top: 22px; }
+.avatar-controls + p { font-size: 13px; max-width: 260px; }
+.shortcuts {
+  margin-top: 20px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.shortcuts a { padding: 10px 2px; font-weight: 600; }
+.shortcuts a:hover, .identity a:hover { color: var(--green); text-decoration: underline; }
+.settings > .panel + .panel { margin-top: 20px; }
+.settings h2, summary { font-size: 21px; font-weight: 700; }
+summary { cursor: pointer; }
+summary::marker { color: var(--green); }
+.settings .fields .row { flex-wrap: wrap; }
+.intro-heading small { font-weight: 400; }
+output { font-size: 14px; }
+output[data-ok="true"] { color: var(--green); }
+@media (max-width: 740px) {
+  .account-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .account-heading { margin-bottom: 16px; }
+  .settings > .panel + .panel { margin-top: 16px; }
+  .settings .pair { grid-template-columns: minmax(0, 1fr); }
+  .identity { padding: 22px 16px 12px; background: linear-gradient(#e3efde 70px, white 70px); }
+  .avatar-controls { margin-top: 12px; }
+  .shortcuts { margin-top: 12px; }
+  .shortcuts a { font-size: 14px; }
+}
+
+#reports { scroll-margin-top: 18px; }
+#report-list article { padding: 14px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+#report-list .tag { margin-left: 10px; }
+#report-list p { margin: 6px 0; white-space: pre-wrap; }

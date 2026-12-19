@@ -1,3 +1,5 @@
+import { watchUnread } from "./unread.js";
+
 // 所有动态文本均通过 textContent 或转义写入页面。
 export const esc = (value) =>
   String(value ?? "").replace(
@@ -6,6 +8,7 @@ export const esc = (value) =>
   );
 
 const icons = {
+  chat: '<path d="M21 14a4 4 0 0 1-4 4H9l-6 4V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3Z"/><path d="M7 9h10M7 13h6"/>',
   search: '<circle cx="10.5" cy="10.5" r="7.2"/><path d="m16 16 5 5"/>',
   heart:
     '<path d="M20.5 5.5c-2.4-2.4-6-2-8.5.9-2.5-2.9-6.1-3.3-8.5-.9C-2 11 8 18 12 21c4-3 14-10 8.5-15.5Z"/>',
@@ -45,17 +48,23 @@ export function renderNav(container, { user, login, orders, mock = false }) {
     esc(orders) +
     '" data-trade>' +
     icon("bag") +
-    "订单</a></nav>" +
+    "订单</a>" +
+    (user && !mock ? link("inbox", "消息", "chat") : "") +
+    (user?.role === "admin" && !mock ? '<a href="/trade/admin.html">管理后台</a>' : "") +
+    "</nav>" +
     '<div class="cm-user">' +
     (mock ? "<small>模拟预览</small>" : "") +
     '<a class="cm-account" href="' +
-    (user ? "/market/mine.html" : esc(login)) +
+    (user ? (mock ? "/market/mine.html" : "/market/profile.html") : esc(login)) +
     '">' +
-    icon("user") +
+    (/^\/uploads\/avatars\/[a-f0-9-]{36}\.jpg$/.test(user?.avatar_url)
+      ? '<img class="cm-avatar" src="' + esc(user.avatar_url) + '" alt="">'
+      : icon("user")) +
     "<span>" +
     esc(user?.nickname || "登录") +
     "</span></a>" +
     '<a class="cm-publish" href="/market/edit.html">' +
     icon("plus") +
     "发布闲置</a></div></div>";
+  watchUnread(container.querySelector('a[href="/market/inbox.html"]'));
 }

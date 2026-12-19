@@ -9,7 +9,7 @@ export function safeReturn(raw) {
   if (
     url.origin !== location.origin ||
     url.pathname === location.pathname ||
-    !/^\/(index\.html|market\/(mine|product|edit|favorites|verify)\.html|trade\/(checkout|order|orders|wallet|admin-recharge|admin-statistics)\.html)?$/.test(
+    !/^\/(index\.html|market\/(mine|product|edit|favorites|verify|profile|inbox)\.html|trade\/(checkout|order|orders|wallet|admin-recharge|admin-statistics|report|cases|admin)\.html)?$/.test(
       url.pathname,
     )
   )
@@ -91,6 +91,7 @@ export function tradeLink(page, id) {
   const query = new URLSearchParams();
   if (id) query.set("product_id", id);
   if (!mock) query.set("api_mode", "live");
+  else if (location.port !== "8000") query.set("api_mode", "mock");
   return "/trade/" + page + ".html" + (query.size ? "?" + query : "");
 }
 export function returnAfterAuth(user) {
@@ -119,5 +120,6 @@ export const statusLabel = {
 };
 export function verification(user) {
   if (!user.is_verified) return "待认证";
+  if (user.demo_verification) return "已通过演示认证";
   return user.verification_method === "sso" ? "在读学生已核验" : "校园邮箱已验证";
 }

@@ -1,20 +1,10 @@
+import { watchUnread } from "../shared/unread.js";
 import {
   IS_MOCK,
   MOCK_SCENARIO,
   MOCK_SCENARIOS,
   resetMockData,
 } from "./trade-api.js";
-
-function currentReturnPath() {
-  return `${globalThis.location.pathname}${globalThis.location.search}${globalThis.location.hash}`;
-}
-
-function requestedApiMode() {
-  const value = new URLSearchParams(globalThis.location.search).get(
-    "api_mode",
-  );
-  return value === "mock" || value === "live" ? value : null;
-}
 
 /** 生成站内交易页地址；保留开发期的 api_mode 与独立预览时的模拟场景。 */
 export function tradeUrl(path, params = {}) {
@@ -24,9 +14,8 @@ export function tradeUrl(path, params = {}) {
       url.searchParams.set(key, String(value));
     }
   }
-  const apiMode = requestedApiMode();
-  if (apiMode) {
-    url.searchParams.set("api_mode", apiMode);
+  if (new URLSearchParams(globalThis.location.search).has("api_mode")) {
+    url.searchParams.set("api_mode", IS_MOCK ? "mock" : "live");
   }
   if (IS_MOCK) {
     url.searchParams.set("scenario", MOCK_SCENARIO);
@@ -34,14 +23,21 @@ export function tradeUrl(path, params = {}) {
   return `${url.pathname}${url.search}${url.hash}`;
 }
 
-/**
- * 认证页地址。return_to 用于认证成功后回到原页面重新读取价格和余额；
- * 该参数名称待前端 A 在认证页确认后固定。
- */
-export function verifyUrl() {
-  const url = new URL("/market/verify.html", globalThis.location.origin);
-  url.searchParams.set("return_to", currentReturnPath());
+// 登录或认证成功后重新打开原页面，保留商品、订单、分页参数和当前接口模式。
+function accountUrl(page) {
+  const target = new URL(globalThis.location.href);
+  target.searchParams.set("api_mode", IS_MOCK ? "mock" : "live");
+  const url = new URL(`/market/${page}.html`, target.origin);
+  url.searchParams.set("return_to", target.pathname + target.search + target.hash);
   return `${url.pathname}${url.search}`;
+}
+
+export function loginUrl() {
+  return IS_MOCK ? "/" : accountUrl("login");
+}
+
+export function verifyUrl() {
+  return accountUrl("verify");
 }
 
 function createScenarioLink(label, scenarioId) {
@@ -120,6 +116,7 @@ function appendLink(nav, { href, label, active }) {
     link.setAttribute("aria-current", "page");
   }
   nav.append(link);
+  return link;
 }
 
 /**
@@ -132,6 +129,7 @@ export function renderTradeNav({ me = null, activePage = "" } = {}) {
     return;
   }
 
+  watchUnread(null);
   if (!me) {
     nav.hidden = true;
     nav.replaceChildren();
@@ -151,6 +149,14 @@ export function renderTradeNav({ me = null, activePage = "" } = {}) {
     active: activePage === "wallet",
   });
 
+  if (!IS_MOCK) {
+    appendLink(nav, { href: tradeUrl("/market/profile.html"), label: "个人中心" });
+    watchUnread(appendLink(nav, { href: tradeUrl("/market/inbox.html"), label: "消息" }));
+    if (me.role === "admin") {
+      appendLink(nav, { href: tradeUrl("/trade/admin.html"), label: "管理后台", active: activePage === "admin" });
+      appendLink(nav, { href: tradeUrl("/trade/cases.html"), label: "争议与举报", active: activePage === "cases" });
+    }
+  }
   if (me.role === "admin") {
     appendLink(nav, {
       href: tradeUrl("/trade/admin-recharge.html"),

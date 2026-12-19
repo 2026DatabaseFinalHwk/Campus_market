@@ -8,6 +8,7 @@ import {
 } from "./trade-api.js";
 import {
   initMockToolbar,
+  loginUrl,
   renderTradeNav,
   tradeUrl,
   verifyUrl,
@@ -125,16 +126,31 @@ function mockDemoLink() {
   return url.pathname + url.search;
 }
 
+// 商品接口只将议定价返回给对应买家，真实金额仍由下单存储过程重新计算。
+async function loadCheckoutProduct(id) {
+  const item = await getProduct(id);
+  return {
+    ...item,
+    listedPrice: item.price,
+    price: item.negotiated_price ?? item.price,
+    status: item.can_purchase === false && item.status === "on_sale" ? "offline" : item.status,
+  };
+}
+
 function renderProduct(product) {
   const title = product.title || "未命名商品";
   dom.productTitle.textContent = title;
   dom.productDescription.textContent =
-    product.description || "卖家暂未填写商品描述。";
+    [product.description || "卖家暂未填写商品描述。",
+      product.meetup_location && "面交地点 · " + product.meetup_location,
+      product.item_condition && "成色 · " + product.item_condition,
+      product.negotiated_price && "卖家已同意你的报价，本次按议定价结算。商品标价 " + formatAmount(product.listedPrice)
+    ].filter(Boolean).join("  ｜  ");
   dom.productId.textContent = String(product.product_id ?? "—");
   dom.productSeller.textContent =
-    product.seller_id !== null && product.seller_id !== undefined
+    product.seller_nickname || (product.seller_id !== null && product.seller_id !== undefined
       ? `校园卖家 #${product.seller_id}`
-      : "校园卖家";
+      : "校园卖家");
   dom.productRating.textContent = formatSellerRating(
     product.star_rating,
     product.review_count,
@@ -212,7 +228,7 @@ function updateSubmitState() {
   } else if (product && product.status !== "on_sale") {
     label = `商品${productStatusLabel(product.status)}，无法下单`;
   } else if (product?.price) {
-    label = `确认下单并冻结 ${formatAmount(product.price)}`;
+    label = (product.negotiated_price ? "按议定价下单并冻结 " : "确认下单并冻结 ") + formatAmount(product.price);
   }
 
   dom.placeOrderLabel.textContent = label;
@@ -306,9 +322,9 @@ function showFatalForLoadError(error) {
   if (error?.status === 401) {
     showFatal({
       title: "请先登录",
-      message: "登录后才能继续结算。登录后请重新打开这个商品的结算页。",
-      primaryHref: "/",
-      primaryLabel: "返回登录入口",
+      message: "登录后才能继续结算，请核对价格后再确认下单。",
+      primaryHref: loginUrl(),
+      primaryLabel: "去登录",
     });
     return;
   }
@@ -441,7 +457,7 @@ async function refreshProductAfterConflict(error) {
   updateSubmitState();
 
   try {
-    const freshProduct = await getProduct(productId);
+    const freshProduct = await loadCheckoutProduct(productId);
     state.product = freshProduct;
     renderProduct(freshProduct);
 
@@ -495,7 +511,7 @@ async function refreshProductAfterConflict(error) {
 async function loadInitialData() {
   const [meResult, productResult] = await Promise.allSettled([
     getMe(),
-    getProduct(productId),
+    loadCheckoutProduct(productId),
   ]);
 
   if (meResult.status === "rejected") {

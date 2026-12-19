@@ -15,9 +15,17 @@
 | `005_marketplace_schema.sql` | 为旧表增加钱包开户时间、商品标签、订单标签快照 |
 | `006_marketplace_logic.sql` | 安装标签快照触发器、成交评价过程、卖家星级与资金流水视图 |
 | `007_student_verification.sql` | 给 `users` 增加学号、校园邮箱、认证状态、认证方式和认证时间 |
+| `008_order_messages.sql` | 增加订单留言表，供已下单的买卖双方沟通面交事宜 |
+| `009_market_fields.sql` | 个人资料、账号停用、商品成色和面交字段，订单快照与交付期限 |
+| `010_inbox.sql` | 商品咨询、议价、咨询消息和订单已读位置 |
+| `011_protection.sql` | 订单争议、商品举报和退款触发器 |
+| `012_management.sql` | 管理员操作记录及取消订单审计触发器 |
+| `013_negotiated_purchase.sql` | 更新下单过程，按当前买家的有效报价或公开标价冻结金额 |
 | `check_marketplace.sql` | 只读检查项目的表、字段和数据库对象，判断从哪一步升级 |
 
 ## 已有数据库如何升级
+
+先停止旧服务。若仅用 `--demo`，重启演示命令会按检查结果依次升级演示库，跳过下面的手动步骤。下文所有 `SOURCE` 都指向普通项目库 `campus_market`。`013` 会替换同名下单过程，保留原签名和历史交易。安装时请暂停业务写入，并在 `READY` 后再启动新版后端。
 
 完整设计见[小组 E-R 图和数据字典](../docs/marketplace-v2.md)。确认这些文件都在 `database` 目录下，暂停应用写入。MySQL 的结构变更会隐式提交，不能指望一次 `ROLLBACK` 撤销整个升级。
 
@@ -48,24 +56,38 @@ SOURCE database/check_marketplace.sql;
 | `NEED_004` | 已有钱包表。单独运行 `SOURCE database/004_wallet_routines.sql;`，然后重新检查 |
 | `BASELINE` | 已有完整钱包版。从下面的 `005` 开始，逐行执行 |
 | `NEED_006` | 确认 `005` 已成功后，从 `006` 开始，逐行执行 |
-| `NEED_007` | 已有 `001` 至 `006`，只执行以下最后两行，增加学生认证字段并检查 |
-| `READY` | 已有学生认证字段，无需继续升级 |
+| `NEED_007` | 已有 `001` 至 `006`，从 `007` 开始逐行执行，增加认证字段和订单留言表 |
+| `NEED_008` | 已有 `001` 至 `007`，执行 `SOURCE database/008_order_messages.sql;`，然后重新检查 |
+| `NEED_009` | 运行 `SOURCE database/009_market_fields.sql;` 后再次自检 |
+| `NEED_010` | 运行 `SOURCE database/010_inbox.sql;` 后再次自检 |
+| `NEED_011` | 运行 `SOURCE database/011_protection.sql;` 后再次自检 |
+| `NEED_012` | 运行 `SOURCE database/012_management.sql;` 后再次自检 |
+| `NEED_013` | 运行 `SOURCE database/013_negotiated_purchase.sql;` 后再次自检 |
+| `READY` | 已具备 `013` 版所检查的对象，无需继续升级 |
 | `CHECK_REQUIRED` 或任何 `ERROR` | 停止，保留备份和完整报错，核对已有列、约束与应用过的脚本。不要删库或强行执行下一份脚本 |
 
 ```sql
 SOURCE database/005_marketplace_schema.sql;
 SOURCE database/006_marketplace_logic.sql;
 SOURCE database/007_student_verification.sql;
+SOURCE database/008_order_messages.sql;
+SOURCE database/009_market_fields.sql;
+SOURCE database/010_inbox.sql;
+SOURCE database/011_protection.sql;
+SOURCE database/012_management.sql;
+SOURCE database/013_negotiated_purchase.sql;
 SOURCE database/check_marketplace.sql;
 ```
 
-`READY` 时应看到 11 张表、2 个视图、5 个过程、8 个触发器、3 个 `005` 字段和 2 个标签约束。最后的 `columns_007, unique_007, checks_007` 应分别为 `5, 2, 3`。检查只核对结构标记与对象清单，不验证全部定义、分类或实际余额。旧钱包开户时间和旧订单标签保留空值。
+`READY` 时应看到 19 张表、2 个视图、5 个过程、13 个触发器、3 个 `005` 字段和 2 个标签约束。最后的 `columns_007, unique_007, checks_007` 应分别为 `5, 2, 3`。检查还核对订单留言表的 `CM008` 标记、字段、主键、订单消息索引、外键和启用的内容约束，输出列保持原样。它不验证全部定义、分类或实际余额。旧钱包开户时间和旧订单标签保留空值。
 
 `007` 不新增表，不更改原角色、密码、订单或余额。原用户默认未认证。已经成功升级的库重复执行时不重写已绑定的信息。遇到同名冲突或部分字段缺失时请停止，检查 `SHOW CREATE TABLE users\G`，不要手动删除同名列。
 
+`008` 只增加 `order_messages`，不为旧订单编造留言。普通项目库需手动执行上述 `SOURCE`。演示程序启动时会把已有 `007` 及以后的演示库逐步升级到 `013`，这不会替其他组员升级自己的数据库。同名表若已存在但结构不同，检查会返回 `CHECK_REQUIRED`，不能仅凭 `CREATE TABLE IF NOT EXISTS` 未报错就继续。
+
 ## 新建数据库
 
-基础表与字段说明见 [数据库设计文档](../docs/database-design.md)；钱包流程、过程接口与调用示例见 [模拟钱包与支付说明](../docs/wallet-payment.md)。本项目使用站内模拟余额，不连接真实支付，也不提供真实资金提现。SQL 过程是数据库业务入口，前后端页面和接口仍需组员实现。
+基础表与字段说明见 [数据库设计文档](../docs/database-design.md)；钱包流程、过程接口与调用示例见 [模拟钱包与支付说明](../docs/wallet-payment.md)。本项目使用站内模拟余额，不连接真实支付，也不提供真实资金提现。SQL 过程由 Flask 接口调用。使用演示库联调请看[后端说明](../backend/README.md)。
 
 ### 导入前检查
 
@@ -115,6 +137,12 @@ SOURCE database/004_wallet_routines.sql;
 SOURCE database/005_marketplace_schema.sql;
 SOURCE database/006_marketplace_logic.sql;
 SOURCE database/007_student_verification.sql;
+SOURCE database/008_order_messages.sql;
+SOURCE database/009_market_fields.sql;
+SOURCE database/010_inbox.sql;
+SOURCE database/011_protection.sql;
+SOURCE database/012_management.sql;
+SOURCE database/013_negotiated_purchase.sql;
 SOURCE database/check_marketplace.sql;
 ```
 
@@ -137,7 +165,7 @@ SHOW CREATE TABLE orders\G
 SHOW CREATE TABLE wallets\G
 ```
 
-`SHOW FULL TABLES` 会同时列出 `v_seller_ratings` 和 `v_wallet_ledger` 两个视图（`VIEW`）。另外 11 行是实际存储数据的表（`BASE TABLE`）。
+`SHOW FULL TABLES` 会同时列出 `v_seller_ratings` 和 `v_wallet_ledger` 两个视图（`VIEW`）。另外 19 行是实际存储数据的表（`BASE TABLE`）。
 
 - `users`
 - `categories`
@@ -150,6 +178,14 @@ SHOW CREATE TABLE wallets\G
 - `wallets`
 - `payments`
 - `wallet_transactions`
+- `order_messages`
+- `inquiry_threads`
+- `inquiry_messages`
+- `product_offers`
+- `order_message_reads`
+- `order_disputes`
+- `product_reports`
+- `admin_actions`
 
 分类包含“教材书籍、数码产品、生活用品、文体用品、其他”。如果库里原本还有其他分类，脚本会保留它们；不要依赖某个分类的固定编号，应通过查询取得实际 `category_id`。
 
@@ -177,15 +213,17 @@ python tests/verify_wallet.py --mysql mysql --protocol TCP --host 127.0.0.1 --po
 
 钱包验证与基础表验证分开运行。2026-12-06 已在隔离 MySQL 8.4.13 实例通过全部 135 项钱包检查，成功输出为 `All 135 wallet checks passed.`。覆盖充值、购买冻结、收款、取消、重复操作、故障回滚、并发场景与资金对账，详见验证记录。
 
-最后验证升级流程、订单标签快照、评分和流水关联。该脚本也会验证学生认证字段的默认值、两种绑定方式、唯一性、状态一致性与重复升级。
+最后验证升级流程、订单标签快照、评分和流水关联。该脚本也会验证学生认证字段、订单留言结构与约束、`NEED_008` 至 `NEED_013` 各阶段、结构异常诊断以及重复升级后原有数据和留言的保留。留言的参与方权限和发送状态由 API 检查，数据库测试不替代接口测试。
 
 ```powershell
 python tests/verify_marketplace.py --mysql mysql --protocol TCP --host 127.0.0.1 --port 3306 --user root --password-prompt
 ```
 
-成功时输出 `All 69 marketplace checks passed.`。上述三组验证均不修改业务库。
+成功时输出 `All ... marketplace checks passed.`，其中数量随新增用例变化。上述三组验证均不修改业务库。
 
 ## 后端调用约定
+
+订单留言只允许已下单订单的买家和卖家读取；只有 `pending` 待交付期间可以发送。完成或取消后双方仍可读取历史留言，但不能继续发送。后端从登录会话取得 `sender_id`，验证订单参与方，发送时锁定同一订单行并检查状态，以便和确认收货、取消串行执行。外键只能检查订单和用户存在，不能替代这些权限检查；管理员角色本身不代表拥有读取别人订单留言的权限。
 
 `users.is_verified` 记录是否满足平台认证条件。邮箱模式只核验邮箱归属，`sso` 预留给校方在读身份核验。数据库约束只校验字段组合和唯一性。后端须按[学生认证要求](../README.md#学生认证)校验用户资格后再执行受限操作，原交易过程不自动执行这项检查。原订单的结算与退款继续使用已有权限。
 
@@ -196,12 +234,12 @@ python tests/verify_marketplace.py --mysql mysql --protocol TCP --host 127.0.0.1
 - 这些过程自行开启、提交或回滚事务；调用连接应启用自动提交且没有正在进行的事务，不要在外层再包一层事务。
 - 管理员 / 买家等操作者 ID 必须来自后端已验证的登录身份，不能直接采用前端随意填写的 ID。
 - 每笔新的充值或购买使用新的 `request_key`；同一笔请求发生超时重试时保留原来的键，避免重复充值或扣费。不要把一个键复用于不同金额、商品或用户。
-- 购买时传入用户确认的 `expected_price`，过程会与数据库内商品价格核对。页面显示价格不等于后端可以相信前端指定的扣款金额。
+- 购买时传入用户确认的 `expected_price`，过程会与数据库内属于当前买家的有效议定价或商品公开标价核对。页面显示价格不等于后端可以相信前端指定的扣款金额。
 - 一次购买同时完成下单与冻结，余额不足会失败；`pending` 表示已冻结款项、等待交付，不能当作“尚未付款”。
 
 ## 后续修改与共享
 
-后续变更从 `008` 起另存编号 SQL。先确认下一个可用编号，写明执行条件、影响和验证方法。不改写组员已执行过的初始化脚本。
+后续变更从 `014` 起另存编号 SQL。先确认下一个可用编号，写明执行条件、影响和验证方法。不改写组员已执行过的初始化脚本。
 
 组员更新 Git 仓库只会获得新的文件，不会自动执行 SQL。数据库负责人需在 Pull Request 中说明新增脚本及执行顺序，各成员更新仓库后自行执行。
 

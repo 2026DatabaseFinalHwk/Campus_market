@@ -1,0 +1,227 @@
+import { request } from "../shared/api.js";
+import { renderNav } from "../shared/nav.js";
+import { campuses } from "./campuses.js";
+import { preparePhoto } from "./image-files.js";
+import { verification } from "./service.js";
+
+const $ = (id) => document.getElementById(id);
+const profilePath = "/market/profile.html?api_mode=live";
+const login = "/market/login.html?api_mode=live&return_to=" + encodeURIComponent(profilePath);
+const orders = "/trade/orders.html?api_mode=live";
+const details = $("details");
+const password = $("password");
+const avatar = $("avatar");
+const fileInput = $("avatar-input");
+let user;
+let busy = false;
+
+for (const name of campuses.keys()) details.elements.campus.add(new Option(name, name));
+$("verification").href = "/market/verify.html?api_mode=live&return_to=" + encodeURIComponent(profilePath);
+
+function message(id, text, ok = false) {
+  $(id).dataset.ok = String(ok);
+  $(id).textContent = text;
+}
+
+function signedOut(text) {
+  user = null;
+  password.reset();
+  details.reset();
+  $("account").hidden = true;
+  renderNav($("cm-nav"), { user, login, orders });
+  const link = document.createElement("a");
+  link.href = login;
+  link.className = "btn";
+  link.textContent = "重新登录";
+  const info = document.createElement("p");
+  info.textContent = text;
+  $("loading").replaceChildren(info, link);
+  $("loading").hidden = false;
+}
+
+function showError(error, target) {
+  if (error.status === 401) return location.replace(login);
+  if (error.code === "ACCOUNT_SUSPENDED") return signedOut(error.message);
+  message(target, error.message || "请求失败，请稍后重试");
+}
+
+function updateCounter() {
+  $("counter").textContent = details.elements.bio.value.length + " / 200";
+}
+
+function renderIdentity() {
+  renderNav($("cm-nav"), { user, login, orders });
+  $("display-name").textContent = user.nickname;
+  $("uid").textContent = "@" + user.username + " · 用户编号 " + user.user_id;
+  $("verification").textContent = user.is_verified ? verification(user) : "去认证";
+  $("initial").textContent = Array.from(user.nickname)[0] || "我";
+  $("initial").hidden = false;
+  avatar.hidden = true;
+  $("remove").hidden = !user.avatar_url;
+  if (user.avatar_url) avatar.src = user.avatar_url;
+  else avatar.removeAttribute("src");
+}
+
+avatar.onload = () => {
+  $("initial").hidden = true;
+  avatar.hidden = false;
+};
+avatar.onerror = () => {
+  avatar.hidden = true;
+  $("initial").hidden = false;
+  message("avatar-note", "头像暂时无法显示，请刷新重试");
+};
+
+function renderProfile(profile) {
+  user = profile;
+  renderIdentity();
+  details.elements.nickname.value = user.nickname;
+  details.elements.bio.value = user.bio || "";
+  details.elements.campus.value = user.campus || "";
+  password.elements.username.value = user.username;
+  updateCounter();
+}
+
+// 个人中心使用真实接口。保存、上传和改密不可重叠，避免界面显示过期结果。
+async function submit(note, action) {
+  if (busy) return;
+  busy = true;
+  const controls = $("account").querySelectorAll("button, input, select, textarea");
+  controls.forEach((node) => { node.disabled = true; });
+  message(note, "正在处理…", true);
+  try {
+    await action();
+  } catch (error) {
+    showError(error, note);
+  } finally {
+    controls.forEach((node) => { node.disabled = false; });
+    busy = false;
+  }
+}
+
+details.oninput = () => {
+  updateCounter();
+  message("details-note", "");
+};
+details.onsubmit = (event) => {
+  event.preventDefault();
+  const body = Object.fromEntries(new FormData(details));
+  submit("details-note", async () => {
+    renderProfile(await request("/api/me", { method: "PATCH", body }));
+    message("details-note", "个人资料已保存", true);
+  });
+};
+
+$("choose").onclick = () => fileInput.click();
+fileInput.onchange = () => {
+  const file = fileInput.files[0];
+  fileInput.value = "";
+  if (!file) return;
+  submit("avatar-note", async () => {
+    const response = await fetch("/api/avatar", {
+      method: "POST",
+      headers: { "Content-Type": "image/jpeg", Accept: "application/json" },
+      credentials: "same-origin",
+      body: await preparePhoto(file),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data?.avatar_url) {
+      throw Object.assign(new Error(data?.message || "头像上传失败，请重试"), {
+        status: response.status, code: data?.code,
+      });
+    }
+    user.avatar_url = data.avatar_url;
+    renderIdentity();
+    message("avatar-note", "头像已保存", true);
+  });
+};
+$("remove").onclick = () => {
+  if (!window.confirm("确定移除当前头像？")) return;
+  submit("avatar-note", async () => {
+    await request("/api/avatar", { method: "DELETE" });
+    user.avatar_url = null;
+    renderIdentity();
+    message("avatar-note", "已移除头像", true);
+  });
+};
+
+password.oninput = () => message("password-note", "");
+password.onsubmit = (event) => {
+  event.preventDefault();
+  const { old_password, new_password, confirm } = Object.fromEntries(new FormData(password));
+  if (new_password !== confirm) return message("password-note", "两次输入的新密码不一致");
+  submit("password-note", async () => {
+    await request("/api/me/password", { method: "POST", body: { old_password, new_password } });
+    signedOut("密码修改成功，请使用新密码重新登录。");
+  });
+};
+$("logout").onclick = () => submit("avatar-note", async () => {
+  await request("/api/logout", { method: "POST" });
+  location.replace("/?api_mode=live");
+});
+
+let reportPage = 1;
+let readingReports = false;
+async function loadReports(page) {
+  if (readingReports || !user || !$("reports").open) return;
+  readingReports = true;
+  const list = $("report-list");
+  const prev = $("previous-page");
+  const next = $("next-page");
+  prev.disabled = next.disabled = $("refresh-reports").disabled = true;
+  $("reports-note").textContent = "正在查询处理进度…";
+  try {
+    const result = await request("/api/me/reports?page_size=5&page=" + page);
+    if (!user) return;
+    reportPage = page;
+    const labels = { takedown: "已处理 · 违规下架", dismiss: "已处理 · 驳回举报" };
+    const dateText = (date) => new Date(date).toLocaleString("zh-CN", { hour12: false });
+    list.replaceChildren(...result.items.map((item) => {
+      const entry = document.createElement("article");
+      const heading = document.createElement("strong");
+      heading.textContent = "#" + item.report_id + " · " + (item.product_title || "商品 #" + item.product_id);
+      const resultText = document.createElement("span");
+      resultText.className = "tag";
+      resultText.textContent = labels[item.action] || "待核实";
+      const note = document.createElement("p");
+      note.textContent = item.reason;
+      const date = document.createElement("small");
+      date.className = "sub";
+      date.textContent = "提交于 " + dateText(item.created_at) +
+        (item.resolved_at ? " · 处理于 " + dateText(item.resolved_at) : "");
+      entry.append(heading, resultText, note, date);
+      return entry;
+    }));
+    $("reports-note").textContent = result.total ? "共 " + result.total + " 条 · 第 " + page + " 页" : "暂无举报记录";
+    prev.hidden = page <= 1;
+    next.hidden = page * result.page_size >= result.total;
+  } catch (error) {
+    showError(error, "reports-note");
+  } finally {
+    readingReports = false;
+    prev.disabled = next.disabled = $("refresh-reports").disabled = false;
+  }
+}
+$("reports").ontoggle = () => loadReports(reportPage);
+$("previous-page").onclick = () => loadReports(reportPage - 1);
+$("next-page").onclick = () => loadReports(reportPage + 1);
+$("refresh-reports").onclick = () => loadReports(reportPage);
+
+async function start() {
+  try {
+    renderProfile(await request("/api/me"));
+    $("loading").hidden = true;
+    $("account").hidden = false;
+    if (location.hash === "#reports") {
+      $("reports").open = true;
+      $("reports").scrollIntoView({ block: "start" });
+    }
+  } catch (error) {
+    showError(error, "loading");
+  }
+}
+
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) location.reload();
+});
+start();

@@ -7,6 +7,7 @@
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./trade.css" />
     <link rel="stylesheet" href="./orders.css" />
+    <link rel="stylesheet" href="./messages.css" />
     <script type="module" src="./order.js"></script>
   </head>
   <body>
@@ -40,7 +41,7 @@
         <p class="eyebrow">交易中心 · 订单详情</p>
         <h1>订单详情</h1>
         <p class="page-lead">
-          核对订单快照与状态。待交付订单可在这里确认收货或取消，完成后可以评价。
+          核对交易双方和交付进度。请买家当面验收后再确认收货。
         </p>
       </div>
 
@@ -92,6 +93,7 @@
 
       <div id="order-view" class="order-detail-grid page-content" hidden>
         <div class="section-stack">
+          <a class="text-link order-back" id="order-back" href="./orders.html">← 返回我的订单</a>
           <article class="card order-summary-card" aria-labelledby="order-product-title">
             <header class="order-summary-head">
               <div>
@@ -119,24 +121,20 @@
 
             <dl class="order-meta-grid">
               <div class="order-meta-item">
-                <dt>我的角色</dt>
-                <dd id="order-role"></dd>
-              </div>
-              <div class="order-meta-item">
-                <dt>交易对方</dt>
-                <dd id="order-counterpart"></dd>
-              </div>
-              <div class="order-meta-item">
-                <dt>下单时间</dt>
-                <dd id="order-created"></dd>
-              </div>
-              <div class="order-meta-item">
-                <dt>完成 / 取消时间</dt>
-                <dd id="order-terminal"></dd>
+                <dt>商品标注校区</dt>
+                <dd id="order-campus"></dd>
               </div>
               <div class="order-meta-item">
                 <dt>商品编号</dt>
                 <dd id="order-product-id"></dd>
+              </div>
+              <div class="order-meta-item">
+                <dt>商品分类</dt>
+                <dd id="order-category"></dd>
+              </div>
+              <div class="order-meta-item">
+                <dt>建议面交地点</dt>
+                <dd id="order-meetup"></dd>
               </div>
               <div class="order-meta-item">
                 <dt>买家</dt>
@@ -146,16 +144,20 @@
                 <dt>卖家</dt>
                 <dd id="order-seller"></dd>
               </div>
-              <div class="order-meta-item">
-                <dt>支付说明</dt>
-                <dd id="order-payment-note"></dd>
-              </div>
             </dl>
 
-            <p class="order-snapshot-note">
+            <section class="order-history" aria-labelledby="order-history-title">
+              <h3 id="order-history-title">交易进度</h3>
+              <ol id="order-timeline" class="order-timeline"></ol>
+              <p id="order-payment-note" class="order-payment-note"></p>
+            </section>
+
+            <p id="order-snapshot-note" class="order-snapshot-note">
               以上标题、标签和成交价均为下单时的快照，不随商品后续修改而变化。
             </p>
           </article>
+
+          <section id="order-messages" class="card order-section" hidden></section>
 
           <section
             id="review-section"
@@ -176,6 +178,7 @@
               </div>
             </div>
             <p id="order-action-text" class="order-action-text"></p>
+            <p id="order-deadline" class="order-deadline" hidden></p>
             <div id="order-action-buttons" class="order-action-buttons"></div>
 
             <div
@@ -189,6 +192,21 @@
               <p id="order-flash-message"></p>
               <a id="order-flash-retry" class="text-link" href="" hidden>刷新订单状态</a>
             </div>
+          </section>
+
+          <section id="dispute" class="card order-section" hidden>
+            <h2 id="dispute-heading">交易争议</h2>
+            <div id="dispute-details"></div>
+            <details id="dispute-entry">
+              <summary>申请管理员介入</summary>
+              <p>每笔订单仅可发起一次。原因对双方和管理员可见，请勿填写电话、学号或密码。受理后暂缓交付、收货和退款，等待管理员处理。</p>
+              <form id="dispute-form" class="form-stack">
+                <label for="dispute-reason">争议原因</label>
+                <textarea id="dispute-reason" required maxlength="500" rows="3" class="text-area" placeholder="请说明发生了什么，以及希望如何处理"></textarea>
+                <button type="submit" class="button button--ghost">提交争议</button>
+              </form>
+            </details>
+            <p id="dispute-feedback" role="status"></p>
           </section>
 
           <section class="card order-wallet-card" aria-labelledby="order-wallet-title">

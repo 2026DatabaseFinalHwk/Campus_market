@@ -12,6 +12,9 @@ from verify_wallet import WALLET_SCRIPTS, WalletVerifier, run_suite
 SCHEMA = "005_marketplace_schema.sql"
 LOGIC = "006_marketplace_logic.sql"
 STUDENT = "007_student_verification.sql"
+MESSAGES = "008_order_messages.sql"
+EXTENSIONS = ("009_market_fields.sql", "010_inbox.sql", "011_protection.sql",
+              "012_management.sql", "013_negotiated_purchase.sql")
 CHECK = "check_marketplace.sql"
 
 
@@ -94,10 +97,11 @@ class MarketplaceVerifier(WalletVerifier):
         self.equals("Review procedure returns the new review ID",
                     f"SELECT review_id FROM reviews WHERE order_id={trade};", review_id)
         self.test_tagged_order()
+        self.test_messages(scripts)
         self.test_reconciliation()
         before = self.full_snapshot()
         self.upgrade(scripts)
-        self.check("Replaying 005-007 preserves all eleven tables' rows", self.full_snapshot() == before)
+        self.check("Replaying 005-013 preserves existing tables' rows", self.full_snapshot() == before)
         self.equals("Seller rating remains usable after replay", """
             SELECT COUNT(*) FROM v_seller_ratings WHERE seller_id=2 AND star_rating=4.50 AND review_count=2;
         """, "1")
@@ -123,8 +127,18 @@ class MarketplaceVerifier(WalletVerifier):
             """, "int")
             self.sql("ALTER TABLE users DROP COLUMN student_id;")
         self.sql(scripts[STUDENT])
+        if first_run:
+            self.check_version(scripts, "NEED_008")
+            self.sql("CREATE TABLE order_messages (message_id INT PRIMARY KEY);")
+            self.check_version(scripts, "CHECK_REQUIRED")
+            self.sql("DROP TABLE order_messages;")
+        self.sql(scripts[MESSAGES])
+        for number, filename in enumerate(EXTENSIONS, start=9):
+            if first_run:
+                self.check_version(scripts, f"NEED_{number:03}")
+            self.sql(scripts[filename])
         self.check_version(scripts, "READY")
-        self.equals("Eleven base tables, two views, five procedures and eight triggers", """
+        self.equals("Nineteen base tables, two views, five procedures and thirteen triggers", """
             SELECT CONCAT(
                (SELECT COUNT(*) FROM information_schema.tables
                 WHERE table_schema=DATABASE() AND table_type='BASE TABLE'),':',
@@ -132,7 +146,7 @@ class MarketplaceVerifier(WalletVerifier):
                (SELECT COUNT(*) FROM information_schema.routines
                 WHERE routine_schema=DATABASE() AND routine_type='PROCEDURE'),':',
                (SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema=DATABASE()));
-        """, "11:2:5:8")
+        """, "19:2:5:13")
 
     def test_verification(self, scripts: dict[str, str]) -> None:
         self.equals("Existing and new users start unverified without reserved identities", """
@@ -178,7 +192,61 @@ class MarketplaceVerifier(WalletVerifier):
             SELECT * FROM product_images ORDER BY image_id;
             SELECT * FROM favorites ORDER BY user_id,product_id;
             SELECT * FROM reviews ORDER BY review_id;
+            SELECT * FROM order_messages ORDER BY message_id;
+            SELECT * FROM inquiry_threads ORDER BY thread_id;
+            SELECT * FROM product_offers ORDER BY offer_id;
+            SELECT * FROM inquiry_messages ORDER BY message_id;
+            SELECT * FROM order_message_reads ORDER BY order_id,user_id;
+            SELECT * FROM order_disputes ORDER BY dispute_id;
+            SELECT * FROM product_reports ORDER BY report_id;
+            SELECT * FROM admin_actions ORDER BY action_id;
         """)
+
+    def test_messages(self, scripts: dict[str, str]) -> None:
+        # Database constraints do not replace API participant/status checks.
+        self.product(103, price="1")
+        order, _, _ = self.payment_result("CALL sp_purchase_product(3,103,1,'message-order');")
+        self.sql(f"""
+            INSERT INTO order_messages(order_id,sender_id,content)
+            VALUES ({order},3,'明天下午在图书馆门口见'),({order},2,'可以，到了留言。');
+        """)
+        self.equals("Messages preserve both participants and Chinese content in order", f"""
+            SELECT GROUP_CONCAT(CONCAT(sender_id,':',content) ORDER BY message_id SEPARATOR '|')
+            FROM order_messages WHERE order_id={order};
+        """, "3:明天下午在图书馆门口见|2:可以，到了留言。")
+        for text in ("", "   "):
+            self.rejects("Blank order messages are rejected", f"""
+                INSERT INTO order_messages(order_id,sender_id,content) VALUES ({order},3,'{text}');
+            """, (3819,))
+        self.rejects("Messages require an existing order", """
+            INSERT INTO order_messages(order_id,sender_id,content) VALUES (999999,3,'No order');
+        """, (1452,))
+        self.rejects("Messages require an existing sender", f"""
+            INSERT INTO order_messages(order_id,sender_id,content) VALUES ({order},999999,'No sender');
+        """, (1452,))
+        self.sql(f"""
+            INSERT INTO order_messages(order_id,sender_id,content) VALUES ({order},3,REPEAT('字',500));
+        """)
+        self.equals("A message can contain exactly 500 characters", f"""
+            SELECT COUNT(*) FROM order_messages WHERE order_id={order} AND CHAR_LENGTH(content)=500;
+        """, "1")
+        self.rejects("Overlong messages are rejected in strict mode", f"""
+            SET SESSION sql_mode='STRICT_TRANS_TABLES';
+            INSERT INTO order_messages(order_id,sender_id,content) VALUES ({order},3,REPEAT('字',501));
+        """, (1406,))
+        before = self.full_snapshot()
+        self.sql(scripts[MESSAGES])
+        self.check("Replaying 008 preserves messages and existing business rows", self.full_snapshot() == before)
+        self.sql("ALTER TABLE order_messages ADD KEY tmp_messages_order(order_id);")
+        self.sql("ALTER TABLE order_messages DROP INDEX idx_messages_order_id;")
+        self.check_version(scripts, "CHECK_REQUIRED")
+        self.sql("ALTER TABLE order_messages ADD KEY idx_messages_order_id(order_id,message_id);")
+        self.sql("ALTER TABLE order_messages DROP INDEX tmp_messages_order;")
+        self.check_version(scripts, "READY")
+        self.payment_result(f"CALL sp_cancel_order(3,{order});")
+        self.equals("Order cancellation retains message history", f"""
+            SELECT COUNT(*) FROM order_messages WHERE order_id={order};
+        """, "3")
 
     def test_tagged_order(self) -> None:
         self.rejects("Blank tags are rejected",
@@ -217,5 +285,5 @@ class MarketplaceVerifier(WalletVerifier):
 
 
 if __name__ == "__main__":
-    raise SystemExit(run_suite(MarketplaceVerifier, WALLET_SCRIPTS + (SCHEMA, LOGIC, STUDENT, CHECK),
+    raise SystemExit(run_suite(MarketplaceVerifier, WALLET_SCRIPTS + (SCHEMA, LOGIC, STUDENT, MESSAGES, *EXTENSIONS, CHECK),
                                suite="marketplace", description=__doc__))

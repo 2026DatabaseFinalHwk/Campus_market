@@ -1,0 +1,45 @@
+.role-picker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 18px;
+}
+.role-picker span {
+  margin-right: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.role-picker button {
+  font-size: 14px;
+  font-weight: 600;
+  padding: 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  color: var(--green);
+}
+.role-picker button:hover,
+.role-picker button[aria-pressed="true"] {
+  color: #fff;
+  background: var(--green);
+}
+.school-access {
+  border-top: 1px solid var(--line);
+  margin-top: 20px;
+  padding-top: 16px;
+}
+.school-access a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--green);
+  font-size: 14px;
+  font-weight: 600;
+}
+.school-access a:hover { text-decoration: underline; }
+.school-access p, .role-hint {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--muted);
+}

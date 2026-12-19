@@ -1,0 +1,122 @@
+#inbox {
+  max-width: 1140px;
+  min-width: 0;
+}
+.inbox-head, #filters, #conversations a > div,
+#peer, #bargain, .answer, #offer, #compose {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.inbox-head { margin: 6px 0 20px; gap: 16px; }
+#summary { color: var(--muted); }
+#refresh { margin-left: auto; }
+#notice {
+  color: #953a17;
+  background: #fff2e7;
+  border-radius: 12px;
+  padding: 10px 16px;
+  margin-bottom: 14px;
+}
+.mailbox {
+  display: grid;
+  grid-template-columns: minmax(285px, 32%) minmax(0, 1fr);
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  overflow: hidden;
+}
+.threads, .room {
+  display: flex;
+  flex-direction: column;
+  min-height: 480px;
+  height: min(700px, calc(100dvh - 225px));
+}
+.threads { border-right: 1px solid var(--line); }
+#filters { padding: 15px; gap: 5px; border-bottom: 1px solid var(--line); }
+#filters button { flex: 1; padding: 6px; color: var(--muted); font-size: 14px; border-radius: 18px; }
+#filters [aria-pressed="true"] { color: var(--green); font-weight: 650; background: #e1f0e5; }
+#conversations { overflow-y: auto; }
+#conversations a { display: block; padding: 16px 18px; border-bottom: 1px solid #edf1ed; }
+#conversations a:hover { background: #f6faf6; }
+#conversations a[aria-current] { background: #edf7ee; box-shadow: inset 4px 0 var(--green); }
+#conversations a:focus-visible { outline-offset: -4px; }
+#conversations a > div + div { margin-top: 5px; }
+#conversations b, #conversations span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#conversations small { flex: none; font-size: 12px; color: var(--green); }
+#conversations time, #conversations strong { margin-left: auto; flex: none; }
+#conversations a > div:last-child { color: var(--muted); font-size: 14px; }
+#conversations strong {
+  color: white;
+  background: var(--orange);
+  font-size: 12px;
+  padding: 0 6px;
+  min-width: 20px;
+  text-align: center;
+  border-radius: 16px;
+}
+#inbox time { font-size: 12px; color: var(--muted); }
+#inbox .btn { padding: 8px 17px; font-size: 14px; }
+.empty-room, #conversations p, .hello { margin: auto; text-align: center; padding: 24px; color: var(--muted); }
+.empty-room h2 { color: var(--ink); font-size: 20px; margin: 10px 0; }
+.empty-room p { margin-bottom: 22px; }
+.back { display: none; }
+#chat { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+#peer, #bargain { justify-content: space-between; padding: 16px 22px; }
+#peer h2 { font-size: 18px; }
+#peer > div:last-child { text-align: right; color: var(--muted); font-size: 13px; flex: none; }
+#peer a { color: var(--green); font-size: 14px; }
+#peer a:hover { text-decoration: underline; }
+#peer b { font-size: 15px; color: var(--orange); }
+.history {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-anchor: none;
+  background: #f6f8f4;
+  border-block: 1px solid var(--line);
+  padding: 15px 22px 18px;
+}
+#older { display: block; margin: 0 auto 18px; color: var(--green); font-size: 13px; }
+.bubble { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-bottom: 14px; }
+.bubble:last-child { margin: 0; }
+.bubble.mine { align-items: flex-end; }
+.bubble p {
+  max-width: 82%;
+  border: 1px solid var(--line);
+  white-space: pre-wrap;
+  padding: 9px 14px;
+  background: white;
+  border-radius: 4px 16px 16px;
+}
+.bubble.mine p { color: white; background: var(--green); border-color: transparent; border-radius: 16px 4px 16px 16px; }
+.bubble b { display: block; margin-bottom: 2px; font-size: 12px; }
+#bargain { font-size: 14px; color: var(--green); padding-block: 13px; flex-wrap: wrap; }
+#bargain b { font-size: 16px; }
+#bargain p { color: var(--muted); font-size: 13px; }
+#offer label, #compose textarea {
+  padding: 7px 12px;
+  border-radius: 12px;
+  border: 1px solid #cddbd2;
+}
+#offer input { border: 0; width: 92px; font-size: 16px; }
+#compose { align-items: flex-end; padding: 15px 22px; border-top: 1px solid var(--line); }
+#compose textarea { flex: 1; min-width: 0; font-size: 16px; resize: none; }
+@media (max-width: 740px) {
+  .inbox-head { gap: 12px; margin-bottom: 14px; }
+  .inbox-head h1 { font-size: 23px; }
+  #summary { font-size: 13px; }
+  .mailbox { display: block; border-radius: 15px; }
+  .threads { border: none; height: auto; min-height: 180px; }
+  .room { display: none; height: calc(100dvh - 225px); min-height: 435px; }
+  .opened .room { display: flex; }
+  .opened .threads, .opened .empty-room { display: none; }
+  .back { display: block; color: var(--green); font-size: 14px; padding: 12px 14px 0; }
+  #peer, .history, #bargain, #compose { padding: 11px 14px; }
+  #inbox .btn { padding: 8px 12px; }
+  #offer, #compose { gap: 7px; }
+  #offer label { padding: 7px; }
+  #offer input { width: 80px; }
+  .bubble p { max-width: 92%; }
+  #peer h2 { font-size: 16px; }
+}

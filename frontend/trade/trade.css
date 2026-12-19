@@ -1482,3 +1482,16 @@ textarea {
     width: 100%;
   }
 }
+
+.cm-unread {
+  display: inline-block;
+  min-width: 18px;
+  padding: 1px 5px;
+  border-radius: 12px;
+  margin-left: 2px;
+  text-align: center;
+  background: #ad3b1d;
+  color: white;
+  font: 700 11px/16px "Segoe UI", sans-serif;
+}
+.cm-unread[hidden] { display: none; }

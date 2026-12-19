@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>集市管理 · 中大集市</title>
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./trade.css">
+  <link rel="stylesheet" href="./management.css">
+  <script type="module" src="./management.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">跳到主要内容</a>
+  <header class="site-header">
+    <div class="site-header__inner">
+      <a class="brand" href="/">
+        <img src="/market/assets/logo.svg" alt="" width="38" height="38">
+        <span class="brand__name">中大集市</span>
+      </a>
+      <nav class="header-nav" aria-label="快捷导航"><a href="/">返回集市</a></nav>
+    </div>
+  </header>
+
+  <main id="main-content" class="page-shell">
+    <div class="page-heading">
+      <p class="eyebrow">管理员工作台</p>
+      <h1>集市管理</h1>
+    </div>
+    <div id="editor" hidden>
+      <nav class="trade-tabs" aria-label="管理工具">
+        <a class="trade-tab" href="/trade/cases.html">争议与举报</a>
+        <a class="trade-tab" href="/trade/admin-recharge.html">管理员充值</a>
+        <a class="trade-tab" href="/trade/admin-statistics.html">交易统计</a>
+        <span id="account" class="trade-tabs__account"></span>
+      </nav>
+      <section class="console" aria-label="记录管理">
+        <nav class="sections" id="sections" aria-label="管理类别"></nav>
+        <form class="lookup" role="search">
+          <input type="hidden" name="tab" id="tab">
+          <input id="keyword" name="q" type="search" maxlength="120" aria-label="查询关键词">
+          <select id="status" name="status" aria-label="按状态筛选"></select>
+          <button class="button button--primary">查询</button>
+          <a id="clear" href="./admin.html">重置</a>
+        </form>
+        <div class="summary">
+          <p id="count" role="status"></p>
+          <a href="./admin.html" id="all" hidden>取消编号筛选</a>
+        </div>
+        <p id="feedback" role="status" hidden></p>
+        <div id="records"></div>
+        <nav id="pagination" aria-label="分页"></nav>
+      </section>
+    </div>
+    <section class="state-panel page-content" id="notice" aria-live="polite">
+      <p id="tip">正在验证管理员身份…</p>
+      <div class="state-panel__actions">
+        <a id="retry" class="button button--primary" href="./admin.html" hidden>重试</a>
+        <a id="home" class="button button--ghost" href="/" hidden>返回集市</a>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="confirmation" aria-labelledby="decision" aria-describedby="effect">
+    <form id="action-form">
+      <h2 id="decision"></h2>
+      <p id="subject"></p>
+      <p id="effect"></p>
+      <label for="reason">处理原因</label>
+      <textarea id="reason" rows="3" maxlength="255" required autofocus
+                placeholder="请说明依据，不要填写手机号等个人信息。"></textarea>
+      <p id="failure" role="alert" hidden></p>
+      <div class="controls">
+        <button type="button" id="close" class="button button--ghost">返回</button>
+        <button id="proceed" type="submit" class="button button--primary">确认</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

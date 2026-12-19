@@ -65,7 +65,7 @@ button:disabled {
   padding: 0 24px;
   min-height: 78px;
   margin: auto;
-  gap: 6%;
+  gap: 4%;
 }
 .cm-inner a {
   gap: 7px;
@@ -94,7 +94,7 @@ button:disabled {
   text-overflow: ellipsis;
 }
 .cm-inner nav {
-  gap: 32px;
+  gap: 24px;
 }
 .cm-inner nav a {
   color: #42594e;
@@ -139,7 +139,7 @@ button:disabled {
     max-width: 4em;
   }
 }
-@media (max-width: 740px) {
+@media (max-width: 810px) {
   .cm-inner {
     padding: 12px 16px 0;
     flex-wrap: wrap;
@@ -176,9 +176,32 @@ button:disabled {
     font-size: 10px;
   }
   .cm-inner nav {
+    gap: 6px;
+  }
+  .cm-inner:has(.cm-user small) nav {
     padding-right: 48px;
   }
   .cm-account svg {
     display: none;
   }
+}
+
+.cm-unread {
+  display: inline-block;
+  min-width: 18px;
+  padding: 1px 5px;
+  border-radius: 12px;
+  margin-left: 2px;
+  text-align: center;
+  background: #ad3b1d;
+  color: white;
+  font: 700 11px/16px "Segoe UI", sans-serif;
+}
+.cm-unread[hidden] { display: none; }
+
+.cm-avatar { width: 28px; height: 28px; object-fit: cover; border-radius: 50%; }
+@media (max-width: 460px) {
+  .cm-inner nav svg { display: none; }
+  .cm-inner nav { flex-wrap: wrap; }
+  .cm-user { gap: 7px; }
 }

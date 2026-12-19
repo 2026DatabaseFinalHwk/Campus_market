@@ -24,7 +24,10 @@ export async function request(path, { method = "GET", body, query, headers, sign
     headers: new Headers(headers),
   };
   init.headers.set("Accept", "application/json");
-  if (body !== undefined) {
+  if (body instanceof Blob) {
+    init.headers.set("Content-Type", body.type);
+    init.body = body;
+  } else if (body !== undefined) {
     init.headers.set("Content-Type", "application/json");
     init.body = typeof body === "string" ? body : JSON.stringify(body);
   }

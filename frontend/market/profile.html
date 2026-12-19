@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>个人中心 · 中大集市</title>
+    <link rel="icon" href="/market/assets/logo.svg">
+    <link rel="stylesheet" href="/shared/base.css">
+    <link rel="stylesheet" href="/market/market.css">
+    <link rel="stylesheet" href="/market/profile.css">
+    <script type="module" src="/market/profile.js"></script>
+  </head>
+  <body>
+    <header id="cm-nav"></header>
+    <main>
+      <section id="loading" class="panel narrow" role="status">正在读取个人资料…</section>
+      <div id="account" hidden>
+        <div class="account-heading">
+          <h1>个人中心</h1>
+          <button id="logout" type="button">退出登录</button>
+        </div>
+        <div class="account-layout">
+          <section class="panel identity" aria-labelledby="display-name">
+            <div class="portrait">
+              <span id="initial" aria-hidden="true"></span>
+              <img id="avatar" alt="我的头像" hidden>
+            </div>
+            <h2 id="display-name"></h2>
+            <p id="uid" class="sub"></p>
+            <a id="verification" class="tag" href="/market/verify.html"></a>
+            <div class="avatar-controls">
+              <input id="avatar-input" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+              <button type="button" id="choose" class="btn light">更换头像</button>
+              <button type="button" id="remove" hidden>移除头像</button>
+            </div>
+            <p class="sub">选择后自动居中裁剪并保存。请使用不含个人信息的图片。</p>
+            <output id="avatar-note" role="status"></output>
+            <nav class="shortcuts" aria-label="我的集市">
+              <a href="/market/mine.html?api_mode=live">我的发布</a>
+              <a href="/market/favorites.html?api_mode=live">我的收藏</a>
+              <a href="/trade/orders.html?api_mode=live">我的订单</a>
+              <a href="/trade/wallet.html?api_mode=live">我的钱包</a>
+            </nav>
+          </section>
+          <div class="settings">
+            <section class="panel">
+              <h2>个人资料</h2>
+              <form id="details" class="fields" method="post">
+                <div class="pair">
+                  <label>昵称<input name="nickname" maxlength="50" required autocomplete="nickname"></label>
+                  <label>常用校区
+                    <select name="campus"><option value="">暂不填写</option></select>
+                  </label>
+                </div>
+                <label>
+                  <span class="intro-heading">个人介绍 <small class="sub" id="counter">0 / 200</small></span>
+                  <textarea name="bio" rows="4" maxlength="200" placeholder="聊聊你喜欢的书、爱好或想转让的闲置。请勿填写学号和联系方式。"></textarea>
+                </label>
+                <div class="row">
+                  <button class="btn" type="submit">保存资料</button>
+                  <output id="details-note" role="status"></output>
+                </div>
+              </form>
+            </section>
+            <details class="panel" id="reports">
+              <summary>我的举报</summary>
+              <p class="sub" id="reports-note" role="status"></p>
+              <div id="report-list"></div>
+              <div class="row">
+                <button class="btn light" id="previous-page" type="button" hidden>上一页</button>
+                <button class="btn light" id="next-page" type="button" hidden>下一页</button>
+                <button class="btn light" id="refresh-reports" type="button">刷新进度</button>
+              </div>
+            </details>
+            <details class="panel">
+              <summary>修改密码</summary>
+              <p class="sub">请使用独立的集市密码。修改成功后，所有设备都需要重新登录。</p>
+              <form id="password" class="fields" method="post">
+                <input name="username" type="text" hidden autocomplete="username">
+                <label>当前密码<input name="old_password" type="password" maxlength="128" autocomplete="current-password" required></label>
+                <label>新密码<input name="new_password" type="password" minlength="8" maxlength="128" placeholder="8 至 128 个字符" autocomplete="new-password" required></label>
+                <label>确认新密码<input name="confirm" type="password" minlength="8" maxlength="128" autocomplete="new-password" required></label>
+                <div class="row">
+                  <button class="btn" type="submit">确认修改</button>
+                  <output id="password-note" role="status"></output>
+                </div>
+              </form>
+            </details>
+          </div>
+        </div>
+      </div>
+    </main>
+  </body>
+</html>
