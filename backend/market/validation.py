@@ -47,7 +47,7 @@ def product_fields(data, *, creating):
     """返回可写的商品列及图片。修改时省略图片表示保留，空列表表示移除。"""
     required = {"title", "category_id", "description", "price"}
     allowed = required | {
-        "image_urls", "listing_tag", "item_condition", "original_price", "negotiable", "meetup_location"
+        "campus", "image_urls", "listing_tag", "item_condition", "original_price", "negotiable", "meetup_location"
     }
     if not creating:
         allowed.add("status")
@@ -64,10 +64,22 @@ def product_fields(data, *, creating):
         values["title"] = title.strip()
     if "category_id" in data:
         values["category_id"] = positive_id(data["category_id"], "category_id")
+    if "campus" in data:
+        campus = data["campus"]
+        if campus is not None and campus not in CAMPUSES:
+            raise ApiError(400, "INVALID_CAMPUS", "请选择有效的交易校区")
+        values["campus"] = campus
     if "description" in data:
         text = data["description"]
         if not isinstance(text, str) or not text.strip() or len(text.encode("utf-8")) > 65535:
             raise ApiError(400, "INVALID_DESCRIPTION", "商品描述不能为空或超过 65535 字节")
+        # 只在兼容旧客户端时拆分末尾约定段落。普通 PATCH 不传校区即保留原值。
+        legacy = campus_of(text)
+        if legacy:
+            values.setdefault("campus", legacy)
+            text = text.replace("\r\n", "\n").rstrip().rpartition("\n\n" + CAMPUS_LABEL)[0]
+            if not text.strip():
+                raise ApiError(400, "INVALID_DESCRIPTION", "请填写商品描述")
         values["description"] = text.strip()
     for name in ("price", "original_price"):
         if name not in data:

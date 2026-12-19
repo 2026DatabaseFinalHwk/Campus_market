@@ -2,11 +2,11 @@
 
 A campus second-hand marketplace for our database course project.
 
-访客可搜索商品，登录后可收藏。学生通过[平台认证](#学生认证)后可以发布闲置物品、用模拟余额购买并评价。每条商品对应一件物品，同一个账号可买可卖。管理员发放模拟余额，下单时冻结款项，线下交付并确认收货后卖家到账，确认前取消则原路解冻。不涉及真实充值、提现或第三方支付。
+访客可搜索商品，登录后可收藏。学生通过[平台认证](#学生认证)后可以发布闲置物品、用模拟余额购买并评价。每条商品对应一件物品，同一个账号可买可卖。管理员发放模拟余额，下单时冻结款项，线下交付并确认收货后卖家到账，申报交付前无争议取消则原路解冻，申报后逾期转人工处理。不涉及真实充值、提现或第三方支付。
 
 **本地演示**　网页、Flask 接口和 MySQL 已接通。第一次运行请看[启动和演示说明](backend/README.md)。装好依赖后，在项目根目录执行 `.\.venv\Scripts\python.exe -m backend --demo`，按终端提示设置演示账号密码，打开[本机集市](http://127.0.0.1:5000/?api_mode=live)。演示库 `campus_market_demo` 独立保存订单和余额，不用手动导入 SQL。下方的首次建库教程用于另行准备 `campus_market`。
 
-**体验新版**　如果已经跑过演示，先用 `Ctrl+C` 停止旧服务。在项目根目录执行 `.\.venv\Scripts\python.exe -m backend --demo --enrich`。会保留原交易，首次补充 30 件普通商品、3 件可议价商品及 4 笔示例成交和评价。已导入的批次会跳过。下次正常使用 `--demo` 即可。[按三个角色体验个人中心、议价、纠纷和统计](backend/README.md#用三个账号走一遍新版功能)。
+**体验新版**　如果已经跑过演示，先用 `Ctrl+C` 停止旧服务。在项目根目录执行 `.\.venv\Scripts\python.exe -m backend --demo --enrich`。会保留原交易，全新扩充库共有 107 件在售商品、120 笔成交、15 笔取消和 81 条评价。每件在售商品配一张独立的[本地示意照片](frontend/market/photos/SOURCES.md)。已导入的批次会跳过。下次正常使用 `--demo` 即可。[按三个角色体验个人中心、议价、纠纷和统计](backend/README.md#用三个账号走一遍新版功能)。
 
 [六人分工](#六人分工) · [学生认证](#学生认证) · [并行开发](#并行开发) · [首次建库](#首次建库) · [已有数据库](#已有数据库) · [常见问题](#常见问题) · [接口约定](#接口约定) · [协作流程](#协作流程) · [联调验收](#联调验收)
 
@@ -74,7 +74,7 @@ A campus second-hand marketplace for our database course project.
 | 第二批 · 组内联调 | 接入登录、学生认证、发布、搜索、详情与收藏。刷新后仍能搜到新商品 | 接入充值、下单、确认、取消、评价和统计。重试不重复冻结 | 主讲收集两组截图，组长复现异常和核对流水 |
 | 第三批 · 跨组验收 | 从真实商品详情进入结算，交易后复查商品状态与卖家星级 | 使用 A 的真实会话及商品，依次演示成功和取消两种结果 | 按[联调验收](#联调验收)核账、录制和排练 |
 
-手动导入 001～013 的新项目库只有分类。`--demo` 自动准备虚构管理员、买家、卖家、30 元教材和 20 元台灯。联调时使用页面显示的真实编号。以下编号仅作前端预览示例。
+手动导入 001～017 的新项目库只有分类。`--demo` 自动准备虚构管理员、买家、卖家、30 元教材和 20 元台灯。联调时使用页面显示的真实编号。以下编号仅作前端预览示例。
 
 | 前端 B 暂时需要的 A 组接口 | 可直接保存为 JSON 的模拟响应 |
 | --- | --- |
@@ -122,7 +122,7 @@ git status
 Get-ChildItem .\database
 ```
 
-确认当前目录有 `README.md`、`database/`、`docs/`，能看到 `001` 至 `013` 和 `check_marketplace.sql`。下文所说的“项目根目录”指这里。协作开发请用 `git clone`，下载 ZIP 不包含 Git 历史。
+确认当前目录有 `README.md`、`database/`、`docs/`，能看到 `001` 至 `017` 和 `check_marketplace.sql`。下文所说的“项目根目录”指这里。协作开发请用 `git clone`，下载 ZIP 不包含 Git 历史。
 
 ### 3. 启动本机 MySQL 并登录
 
@@ -162,6 +162,10 @@ SOURCE database/010_inbox.sql;
 SOURCE database/011_protection.sql;
 SOURCE database/012_management.sql;
 SOURCE database/013_negotiated_purchase.sql;
+SOURCE database/014_campus.sql;
+SOURCE database/015_fulfillment.sql;
+SOURCE database/016_reports.sql;
+SOURCE database/017_notifications.sql;
 ```
 
 | 文件 | 完成的工作 |
@@ -176,6 +180,10 @@ SOURCE database/013_negotiated_purchase.sql;
 | [011](database/011_protection.sql) | 订单争议、商品举报和退款触发器 |
 | [012](database/012_management.sql) | 管理员操作记录及取消订单审计触发器 |
 | [013](database/013_negotiated_purchase.sql) | 更新下单过程，按当前买家的有效报价或公开标价冻结金额 |
+| [014](database/014_campus.sql) | 独立商品校区，迁移旧描述末尾的校区，增加筛选和成交日期索引 |
+| [015](database/015_fulfillment.sql) | 卖家申报交付、双方补充说明、超时转人工和争议结算 |
+| [016](database/016_reports.sql) | 隐藏违规商品并保留订单与资金记录，受限商品退款后不自动上架 |
+| [017](database/017_notifications.sql) | 站内通知、事件去重和买家撤回报价 |
 
 ### 5. 验收结构和初始数据
 
@@ -190,9 +198,9 @@ SELECT category_id, category_name FROM categories ORDER BY category_id;
 
 | stage | 基础表 | 视图 | 存储过程 | 触发器 | 005 字段 | 标签约束 | 007 字段 | 007 唯一索引 | 007 检查约束 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `READY` | 19 | 2 | 5 | 13 | 3 | 2 | 5 | 2 | 3 |
+| `READY` | 20 | 2 | 5 | 26 | 3 | 2 | 5 | 2 | 3 |
 
-`SHOW FULL TABLES` 中的 21 行包含 19 张表和 2 个视图。分类应包含**教材书籍、数码产品、生活用品、文体用品、其他**。以查询结果为准，不在代码中写死分类编号。新库里的用户数和商品数均为 0 属于正常情况。`READY` 检查项目结构，不检查分类、余额或页面功能。
+`SHOW FULL TABLES` 中的 22 行包含 20 张表和 2 个视图。分类应包含**教材书籍、数码产品、生活用品、文体用品、其他**。以查询结果为准，不在代码中写死分类编号。新库里的用户数和商品数均为 0 属于正常情况。`READY` 检查项目结构，不检查分类、余额或页面功能。
 
 ## 已有数据库
 
@@ -218,7 +226,11 @@ git pull --ff-only origin main
 | `NEED_011` | 运行 `SOURCE database/011_protection.sql;` 后再次自检 |
 | `NEED_012` | 运行 `SOURCE database/012_management.sql;` 后再次自检 |
 | `NEED_013` | 运行 `SOURCE database/013_negotiated_purchase.sql;` 后再次自检 |
-| `READY` | 已升级到 `013`，单独核对 5 个分类 |
+| `NEED_014` | 运行 `SOURCE database/014_campus.sql;` 后再次自检 |
+| `NEED_015` | 运行 `SOURCE database/015_fulfillment.sql;` 后再次自检 |
+| `NEED_016` | 运行 `SOURCE database/016_reports.sql;` 后再次自检 |
+| `NEED_017` | 运行 `SOURCE database/017_notifications.sql;` 后再次自检 |
+| `READY` | 已升级到 `017`，单独核对 5 个分类 |
 | `CHECK_REQUIRED` 或任何报错 | 暂停执行，记录脚本名和完整错误，联系组长协调排查。不要删库重建 |
 
 Git 只同步项目文件。切换分支、拉取或回退提交都不会自动修改 MySQL 数据。历史订单缺失的标签、旧钱包未知的开户时间可保留为 `NULL`。
@@ -263,7 +275,7 @@ Git 只同步项目文件。切换分支、拉取或回退提交都不会自动�
 | `GET /api/categories` | 获取分类编号和名称 |
 | `POST /api/images` | 已认证用户上传一张 JPEG，直接发送 `image/jpeg` 二进制数据，最多 5 MiB，最长边 1600 像素。成功返回 `201` 和 `image_url`，按展示顺序填入商品的 `image_urls` |
 | `GET /api/products` · `GET /api/products/{id}` | 市场默认展示在售商品，列表可传 `q, category_id, campus, min_price, max_price, sort, page, page_size`。关键词覆盖标题、描述、标签。价格含端点，排序值为 `latest`、`price_asc` 或 `price_desc`。详情含卖家昵称、星级与最近三条已成交评价 `recent_reviews` |
-| `POST /api/products` · `PATCH /api/products/{id}` | 发布或编辑。发布传 `category_id, title, description, price`，可选 `listing_tag, image_urls, item_condition, original_price, negotiable, meetup_location`。仅卖家可编辑本人商品，普通上下架只允许 `on_sale` 与 `offline` 互转 |
+| `POST /api/products` · `PATCH /api/products/{id}` | 发布或编辑。发布传 `category_id, title, description, price`，可选 `campus, listing_tag, image_urls, item_condition, original_price, negotiable, meetup_location`。仅卖家可编辑本人商品，普通上下架只允许 `on_sale` 与 `offline` 互转 |
 | `GET /api/me/products` · `GET /api/favorites` | 我的发布、我的收藏，均按登录用户查询 |
 | `POST /api/favorites` · `DELETE /api/favorites/{id}` | 收藏传 `product_id`，取消时路径中的 `id` 为商品编号 |
 
@@ -278,15 +290,17 @@ Git 只同步项目文件。切换分支、拉取或回退提交都不会自动�
 | 方法与路径 | 用途、权限及数据库入口 |
 | --- | --- |
 | `POST /api/orders` | 买家下单并冻结，传 `product_id, expected_price, request_key`，调用 `sp_purchase_product` |
-| `GET /api/orders` · `GET /api/orders/{id}` | 列表传 `side=buyer` 或 `side=seller`。可按 `status=pending/completed/cancelled` 中的一个状态筛选。仅查询本人参与的订单，详情展示成交价、标题和标签快照、状态历史 `timeline`。校区取自商品当前描述 |
+| `GET /api/orders` · `GET /api/orders/{id}` | 列表传 `side=buyer` 或 `side=seller`。可按 `status=pending/completed/cancelled` 中的一个状态筛选。仅查询本人参与的订单，详情展示成交价、标题和标签快照、状态历史 `timeline`。按下单时保存的校区展示，旧订单缺少快照时才取商品当前校区 |
 | `GET /api/orders/{id}/messages` | 仅订单买卖双方可读。默认取最新 20 条，页内按留言编号升序。使用 `before_id` 读取更早留言，`page_size` 为 1～100。响应含 `items, has_more, order_status` |
 | `POST /api/orders/{id}/messages` | 待交付时提交 `content`，长度 1～500 字符，成功返回 `201` 和留言。后端在事务中锁定订单再检查状态，已结束返回 `409` |
 | `POST /api/orders/{id}/complete` | 仅买家确认收货，调用 `sp_complete_order` |
-| `POST /api/orders/{id}/cancel` | 买家、卖家或管理员可取消待交付订单，调用 `sp_cancel_order` |
+| `POST /api/orders/{id}/deliver` | 仅卖家标记交付，返回 `delivered_at`。从交付起 48 小时内由买家确认，超时进入争议队列 |
+| `POST /api/orders/{id}/disputes/statement` | 订单双方可提交 `dispute_id, statement` 补充面交说明 |
+| `POST /api/orders/{id}/cancel` | 申报交付前且无争议时，买家、卖家或管理员可取消订单，调用 `sp_cancel_order` |
 | `POST /api/reviews` | 仅已完成订单的买家，传 `order_id, rating, content`，评分为 1～5 的整数，正文可空，每单一次。调用 `sp_review_order` |
 | `GET /api/wallet` · `GET /api/wallet/transactions` | 查询本人可用和冻结余额、分页流水。流水读 `v_wallet_ledger` 并按当前用户过滤，充值的 `order_id` 为空 |
-| `POST /api/admin/recharge` | 仅管理员，传 `user_id, amount, request_key, remark`，金额大于零，调用 `sp_admin_top_up` |
-| `GET /api/admin/statistics` | 仅管理员，传 `start_date, end_date`（含首尾日期），按完成日期统计 `completed_orders, turnover`。汇总已完成订单的 `deal_price`，排除充值与取消 |
+| `POST /api/admin/recharge` | 仅管理员为其他用户充值，传 `user_id, amount, request_key, remark`，金额大于零，调用 `sp_admin_top_up` |
+| `GET /api/admin/statistics` | 仅管理员为其他用户充值，传 `start_date, end_date`（含首尾日期），按完成日期统计 `completed_orders, turnover`。汇总已完成订单的 `deal_price`，排除充值与取消 |
 
 - 钱包返回 `available_balance, frozen_balance`。充值额外返回 `transaction_id, user_id`。流水条目包含 `kind, order_id, available_delta, frozen_delta, available_after, frozen_after, created_at`。
 - 订单详情至少返回 `order_id, product_id, product_title, product_tag_snapshot, deal_price, status, payment_status`。`status` 表示订单状态，`payment_status` 表示支付状态。确认、取消和下单返回相同的三个字段，见下文示例。
@@ -299,14 +313,16 @@ Git 只同步项目文件。切换分支、拉取或回退提交都不会自动�
 | --- | --- |
 | `PATCH /api/me` · `POST /api/me/password` | 部分更新 `nickname, campus, bio`。改密提交 `old_password, new_password`，成功后重新登录 |
 | `POST /api/avatar` · `DELETE /api/avatar` | 上传 JPEG 二进制或移除头像，返回 `avatar_url` |
-| `GET /api/inbox` · `GET /api/inbox/unread` | 我的会话列表与未读总数，含咨询和订单留言 |
+| `GET /api/inbox` · `GET /api/inbox/unread` | 我的会话列表与未读总数，含站内通知、咨询和订单留言 |
+| `POST /api/inbox/notifications/read` | 传 `ids` 通知编号数组，标记本人的通知已读。订单无需先留言即可通知卖家 |
+| `POST /api/inbox/offers/{id}/withdraw` | 买家撤回本人待处理报价后可重新报价 |
 | `POST /api/inbox/threads` · `GET /api/inbox/threads/{id}` | 传 `product_id` 创建或复用会话，读取会话会更新已读状态 |
 | `POST /api/inbox/threads/{id}/messages` · `POST /api/inbox/threads/{id}/offers` | 分别提交 `content` 或两位小数的 `amount` 字符串，报价必须大于零且低于标价 |
 | `POST /api/inbox/offers/{id}/accept` 或 `reject` | 卖家同意或拒绝。对应买家按商品详情的 `negotiated_price` 或 `price` 提交 `expected_price` |
 | `POST /api/orders/{id}/disputes` · `POST /api/reports` | 提交 `reason`，举报商品还需 `product_id`。订单返回期限、面交快照及 `dispute` |
-| `GET /api/me/reports` | 仅本人提交的举报，分页显示进度及下架或驳回结果，不返回内部处理说明 |
-| `GET /api/admin/cases` · `POST /api/admin/cases/{kind}/{id}/resolve` | 按 `kind=dispute` 或 `report` 和 `status=open` 或 `resolved` 筛选。处理提交 `action, resolution`，可驳回 `dismiss`，争议可退款 `refund`，举报可下架 `takedown` |
-| `GET /api/admin/users` · `products` · `orders` · `actions` | 管理员查询四个列表，支持关键词和分页。管理员代取消无争议订单用原取消接口并附 `reason` |
+| `GET /api/me/reports` | 仅本人提交的举报，分页显示进度及下架、隐藏或驳回结果，不返回内部处理说明 |
+| `GET /api/admin/cases` · `POST /api/admin/cases/{kind}/{id}/resolve` | 按 `kind=dispute/report`、`status=open/resolved` 筛选。提交 `action, resolution`。交付前可退款或驳回，交付后可退款或结算。举报可下架、隐藏或驳回。动作分别为 `refund`、`dismiss`、`settle`、`takedown`、`hide`。当事管理员须回避 |
+| `GET /api/admin/users` · `products` · `orders` · `actions` | 管理员查询四个列表，支持关键词和分页。管理员代取消未申报交付且无争议的订单用原取消接口并附 `reason` |
 | `POST /api/admin/users/{id}/suspend` 或 `resume` · `POST /api/admin/products/{id}/takedown` 或 `release` | 必须填写 `reason`，后台保留操作记录 |
 | `GET /api/admin/statistics` | `start_date, end_date` 均包含，按北京时间最多 366 天。返回总量及 `daily, categories, campuses`，无成交的日期补零，按已完成订单统计 |
 
@@ -365,7 +381,7 @@ Git 只同步项目文件。切换分支、拉取或回退提交都不会自动�
 
 | 场景 | 钱包响应 |
 | --- | --- |
-| 充值成功或确认前取消 | `{"available_balance":"100.00","frozen_balance":"0.00"}` |
+| 充值成功或交付前取消 | `{"available_balance":"100.00","frozen_balance":"0.00"}` |
 | 下单后待交付 | `{"available_balance":"70.00","frozen_balance":"30.00"}` |
 | 买家确认收货 | `{"available_balance":"70.00","frozen_balance":"0.00"}` |
 
@@ -374,8 +390,10 @@ Git 只同步项目文件。切换分支、拉取或回退提交都不会自动�
 | 事件 | 商品状态 | 订单状态 | 支付状态 | 余额变化 |
 | --- | --- | --- | --- | --- |
 | 下单成功 | `reserved` | `pending` | `held` | 买家可用余额转为冻结，页面显示“待交付” |
+| 已申报交付 | `reserved` | `pending` 且 `delivered_at` 非空 | `held` | 资金继续冻结，禁止单方取消。逾期自动转人工 |
+| 交付后裁决退款 | `offline` | `cancelled` | `refunded` | 退款后保持下架，卖家核实商品后决定是否重发 |
 | 确认收货 | `sold` | `completed` | `settled` | 买家冻结减少，卖家可用增加 |
-| 确认前取消 | `on_sale` | `cancelled` | `refunded` | 买家解冻，商品恢复在售 |
+| 交付前取消 | `on_sale` | `cancelled` | `refunded` | 买家解冻，未受限制的商品恢复在售 |
 
 - **不重复扣款。** 购买和充值的每次新操作生成新的 `request_key`，同一请求超时重试沿用原键和原参数。建议用 UUID。长度 1～64，首字符为英文字母或数字，其余可用英文字母、数字及 `_ . : -`。价格变化需重新确认。
 - **只走一个交易入口。** 上述五个过程自行提交或回滚。PyMySQL 调用连接使用 `autocommit=True` 且无活动外层事务。后端校验登录身份和参数后调用过程，不再分开写余额、付款、订单状态或日志。具体参数顺序见[钱包过程](docs/wallet-payment.md)和[评价过程](database/006_marketplace_logic.sql)。
@@ -427,7 +445,7 @@ git push -u origin HEAD
 1. 在 GitHub 点 **Compare & pull request**，确认 `base: main`、`compare: 自己的任务分支`。关联实际 Issue 编号，写明改动、测试步骤与结果、截图、接口或 SQL 变化。
 2. 请至少一位对接成员检查 **Files changed** 并复现关键步骤。组内改动由对接人互审后合并，涉及共用接口或数据库时邀请受影响的两组一起核对。不直接推送 `main`，不强制覆盖他人提交。
 3. 如果开发期间 `main` 已更新，在自己的分支保存修改后执行 `git fetch origin`、`git merge origin/main`。有冲突时和对方逐处核对，解决后重新测试、暂存并提交。若合并前工作区干净且合并尚未完成，可用 `git merge --abort` 退出本次合并。
-4. 合并后切回 `main`，执行 `git pull --ff-only origin main`。有新数据库脚本时，组长在 PR 写明顺序、影响和检查方法，每位组员在自己的库执行。已共享的 `001` 至 `013` 保持不变，后续从 `014` 起协商编号。
+4. 合并后切回 `main`，执行 `git pull --ff-only origin main`。有新数据库脚本时，组长在 PR 写明顺序、影响和检查方法，每位组员在自己的库执行。已共享的 `001` 至 `017` 保持不变，后续从 `018` 起协商编号。
 
 ### 4. 文档与交付
 
@@ -439,18 +457,18 @@ git push -u origin HEAD
 
 ## 联调验收
 
-以下表格用于从零余额开始的新账号测试。使用内置账号请按[演示流程](backend/README.md)操作，`demo_buyer` 已有 100 元初始充值，`--enrich` 的 4 笔样例成交另计 100 元。后端 A 准备账号和商品，后端 B 核对交易与统计。前端 A 从商品详情进入结算，前端 B 接着演示下单到评价。组长协助排障和核账，主讲人按下表记录证据。
+以下表格用于从零余额开始的新账号测试。使用内置账号请按[演示流程](backend/README.md)操作，`demo_buyer` 已有 100 元初始充值，`--enrich` 会另外导入跨日历史交易，统计请比较本次交易前后的差值。后端 A 准备账号和商品，后端 B 核对交易与统计。前端 A 从商品详情进入结算，前端 B 接着演示下单到评价。组长协助排障和核账，主讲人按下表记录证据。
 
 | 顺序 | 操作 | 买家可用 / 冻结（元） | 卖家可用（元） | 通过条件 |
 | --- | --- | ---: | ---: | --- |
 | 0 | 未认证账号尝试发布、下单和查看钱包，再让买卖双方分别通过认证 | 0 / 0 | 0 | 受限请求均为 `403` 且无新订单。错误或过期验证码无效，认证成功后刷新仍有效，同一邮箱不能绑定两人 |
 | 1 | 卖家发布两件商品，买家搜索教材 | 0 / 0 | 0 | 商品来自 MySQL，刷新仍可见 |
 | 2 | 管理员给买家充值 100 元 | 100 / 0 | 0 | 普通用户无法给自己充值 |
-| 3 | 买家购买 30 元教材，同一请求重试 | 70 / 30 | 0 | 仅一笔有效订单，只冻结一次。卖家在“我卖出的”筛选待交付订单并回复买家留言 |
-| 4 | 买家确认收货并评 5 星 | 70 / 0 | 30 | 卖家到账，重复评价被拒绝，其他商品出现该卖家最新评价。原留言只读 |
+| 3 | 买家购买 30 元教材，同一请求重试 | 70 / 30 | 0 | 仅一笔有效订单，只冻结一次。卖家在消息中心直接打开订单，无需买家先留言 |
+| 4 | 卖家标记已交付，买家确认收货并评 5 星 | 70 / 0 | 30 | 卖家到账，重复评价被拒绝，其他商品出现该卖家最新评价。原留言只读 |
 | 5 | 购买另一件 20 元商品，再取消 | 70 / 0 | 30 | 先冻结 20 元，取消后恢复可售 |
 | 6 | 管理员查当日统计 | 70 / 0 | 30 | 仅上述演示数据时为 1 笔、30 元 |
 
-数据库验证脚本会在临时库中运行，不能代替本机建库或 HTTP 接口测试。当前结构升级和交易一致性测试包含 82 项检查。运行 `tests/verify_backend.py` 可另外测试 HTTP 接口和留言权限。运行命令见[数据库验证指南](database/README.md#运行数据库验证)。
+数据库验证脚本会在临时库中运行，不能代替本机建库或 HTTP 接口测试。当前结构升级和交易一致性测试包含 92 项检查。运行 `tests/verify_backend.py` 可另外测试 HTTP 接口和留言权限。运行命令见[数据库验证指南](database/README.md#运行数据库验证)。
 
 **资料索引**　[V2 交易设计](docs/marketplace-v2.md) · [含订单留言的表结构和索引](docs/database-design.md) · [模拟钱包](docs/wallet-payment.md) · [验证记录](docs/database-validation.md) · [数据库脚本](database/) · [测试代码](tests/)

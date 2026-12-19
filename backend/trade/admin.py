@@ -8,7 +8,6 @@ from flask import request
 from ..auth import require_admin
 from ..common import ApiError, body, money, positive_id
 from ..db import get_db
-from ..market.validation import campus_of
 from . import trade_bp
 from .procedures import amount, call, request_key
 
@@ -20,6 +19,8 @@ def recharge():
     if data.keys() - {"user_id", "amount", "request_key", "remark"}:
         raise ApiError(400, "INVALID_FIELDS", "充值只需收款人编号、金额、请求标识和可选备注")
     recipient = positive_id(data.get("user_id"), "user_id")
+    if recipient == admin["user_id"]:
+        raise ApiError(403, "SELF_RECHARGE_FORBIDDEN", "管理员不能给自己充值，请填写其他用户的编号")
     value = amount(data.get("amount"), top_up=True)
     key = request_key(data.get("request_key"))
     remark = data.get("remark")
@@ -53,6 +54,32 @@ def _day(name):
         raise ApiError(400, "INVALID_DATE_RANGE", "请使用有效的 YYYY-MM-DD 格式日期") from None
 
 
+# 先按三个维度压缩，再分别汇总。单条语句保证三个维度读取同一快照，避免联调时
+# 另一位同学恰好确认收货而导致统计总计不一致。仅历史订单才回查当前商品资料。
+STATISTICS_SQL = """
+    WITH summary AS (
+        SELECT DATE(o.completed_at) AS trade_day,
+               COALESCE(o.category_snapshot,c.category_name,'未标注') AS category_label,
+               COALESCE(o.campus_snapshot,p.campus,'未标注') AS campus_label,
+               COUNT(*) AS n, SUM(o.deal_price) AS paid,
+               SUM(o.category_snapshot IS NULL OR o.campus_snapshot IS NULL) AS legacy
+          FROM orders AS o
+          LEFT JOIN products p ON p.product_id=o.product_id
+               AND (o.category_snapshot IS NULL OR o.campus_snapshot IS NULL)
+          LEFT JOIN categories c ON c.category_id=p.category_id AND o.category_snapshot IS NULL
+         WHERE o.status='completed' AND o.completed_at BETWEEN %s AND %s
+         GROUP BY trade_day, category_label, campus_label
+    )
+    SELECT 'daily' AS dimension, CAST(trade_day AS CHAR) AS label,
+           SUM(n) AS completed_orders, SUM(paid) AS turnover, SUM(legacy) AS legacy_orders
+      FROM summary GROUP BY trade_day
+    UNION ALL
+    SELECT 'categories', category_label, SUM(n), SUM(paid), 0 FROM summary GROUP BY category_label
+    UNION ALL
+    SELECT 'campuses', campus_label, SUM(n), SUM(paid), 0 FROM summary GROUP BY campus_label
+"""
+
+
 @trade_bp.get("/admin/statistics")
 def statistics():
     require_admin()
@@ -64,13 +91,7 @@ def statistics():
     # 以 +08:00 下的完成时间统计，含结束日当天。充值和取消订单不计入成交额。
     with get_db().cursor() as cursor:
         cursor.execute(
-            """SELECT o.deal_price, o.completed_at, o.campus_snapshot, o.category_snapshot,
-                      p.description, c.category_name
-                 FROM orders AS o
-                 LEFT JOIN products AS p ON p.product_id=o.product_id
-                 LEFT JOIN categories AS c ON c.category_id=p.category_id
-                WHERE o.status='completed' AND o.completed_at BETWEEN %s AND %s
-                ORDER BY o.completed_at, o.order_id""",
+            STATISTICS_SQL,
             (datetime.combine(start, time.min), datetime.combine(end, time.max)),
         )
         rows = cursor.fetchall()
@@ -79,20 +100,15 @@ def statistics():
         for offset in range((end - start).days + 1)
     }
     categories, campuses = {}, {}
-    total = Decimal("0")
+    dimensions = {"daily": daily, "categories": categories, "campuses": campuses}
     legacy_orders = 0
     for row in rows:
-        value = Decimal(str(row["deal_price"]))
-        completed = row["completed_at"]
-        day = completed.date().isoformat() if isinstance(completed, datetime) else str(completed)[:10]
-        category = row["category_snapshot"] or row["category_name"] or "未标注"
-        campus = row["campus_snapshot"] or campus_of(row["description"]) or "未标注"
-        legacy_orders += int(row["category_snapshot"] is None or row["campus_snapshot"] is None)
-        total += value
-        for target, key in ((daily, day), (categories, category), (campuses, campus)):
-            entry = target.setdefault(key, {"completed_orders": 0, "turnover": Decimal("0")})
-            entry["completed_orders"] += 1
-            entry["turnover"] += value
+        dimensions[row["dimension"]][row["label"]] = {
+            "completed_orders": int(row["completed_orders"]), "turnover": Decimal(str(row["turnover"]))
+        }
+        legacy_orders += int(row["legacy_orders"])
+    total = sum(item["turnover"] for item in daily.values())
+    completed_orders = sum(item["completed_orders"] for item in daily.values())
 
     def share(value, denominator):
         if not denominator:
@@ -103,13 +119,13 @@ def statistics():
     def groups(data, name):
         return [{name: label, "completed_orders": item["completed_orders"],
                  "turnover": money(item["turnover"]),
-                 "count_share": share(item["completed_orders"], len(rows)),
+                 "count_share": share(item["completed_orders"], completed_orders),
                  "turnover_share": share(item["turnover"], total)}
                 for label, item in sorted(data.items(), key=lambda pair: (-pair[1]["turnover"], pair[0]))]
 
     return {
         "start_date": start.isoformat(), "end_date": end.isoformat(),
-        "completed_orders": len(rows), "turnover": money(total),
+        "completed_orders": completed_orders, "turnover": money(total),
         "daily": [{"date": day, "completed_orders": item["completed_orders"],
                    "turnover": money(item["turnover"])} for day, item in daily.items()],
         "categories": groups(categories, "category_name"), "campuses": groups(campuses, "campus"),

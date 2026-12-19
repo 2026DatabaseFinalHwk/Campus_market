@@ -14,7 +14,8 @@ LOGIC = "006_marketplace_logic.sql"
 STUDENT = "007_student_verification.sql"
 MESSAGES = "008_order_messages.sql"
 EXTENSIONS = ("009_market_fields.sql", "010_inbox.sql", "011_protection.sql",
-              "012_management.sql", "013_negotiated_purchase.sql")
+              "012_management.sql", "013_negotiated_purchase.sql", "014_campus.sql",
+              "015_fulfillment.sql", "016_reports.sql", "017_notifications.sql")
 CHECK = "check_marketplace.sql"
 
 
@@ -101,7 +102,7 @@ class MarketplaceVerifier(WalletVerifier):
         self.test_reconciliation()
         before = self.full_snapshot()
         self.upgrade(scripts)
-        self.check("Replaying 005-013 preserves existing tables' rows", self.full_snapshot() == before)
+        self.check("Replaying 005-017 preserves existing tables' rows", self.full_snapshot() == before)
         self.equals("Seller rating remains usable after replay", """
             SELECT COUNT(*) FROM v_seller_ratings WHERE seller_id=2 AND star_rating=4.50 AND review_count=2;
         """, "1")
@@ -137,8 +138,13 @@ class MarketplaceVerifier(WalletVerifier):
             if first_run:
                 self.check_version(scripts, f"NEED_{number:03}")
             self.sql(scripts[filename])
+            if first_run and number == 14:
+                # Simulate interruption between DROP TRIGGER and CREATE TRIGGER in 014.
+                self.sql("DROP TRIGGER trg_orders_capture_delivery;")
+                self.check_version(scripts, "NEED_014")
+                self.sql(scripts[filename])
         self.check_version(scripts, "READY")
-        self.equals("Nineteen base tables, two views, five procedures and thirteen triggers", """
+        self.equals("Twenty base tables, two views, five procedures and twenty-six triggers", """
             SELECT CONCAT(
                (SELECT COUNT(*) FROM information_schema.tables
                 WHERE table_schema=DATABASE() AND table_type='BASE TABLE'),':',
@@ -146,7 +152,7 @@ class MarketplaceVerifier(WalletVerifier):
                (SELECT COUNT(*) FROM information_schema.routines
                 WHERE routine_schema=DATABASE() AND routine_type='PROCEDURE'),':',
                (SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema=DATABASE()));
-        """, "19:2:5:13")
+        """, "20:2:5:26")
 
     def test_verification(self, scripts: dict[str, str]) -> None:
         self.equals("Existing and new users start unverified without reserved identities", """

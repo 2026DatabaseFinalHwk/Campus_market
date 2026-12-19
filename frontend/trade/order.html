@@ -199,13 +199,19 @@
             <div id="dispute-details"></div>
             <details id="dispute-entry">
               <summary>申请管理员介入</summary>
-              <p>每笔订单仅可发起一次。原因对双方和管理员可见，请勿填写电话、学号或密码。受理后暂缓交付、收货和退款，等待管理员处理。</p>
+              <p>申报交付前后各可发起一次争议。原因对双方和管理员可见，请勿填写电话、学号或密码。受理后暂停交付、收货和退款。</p>
               <form id="dispute-form" class="form-stack">
                 <label for="dispute-reason">争议原因</label>
                 <textarea id="dispute-reason" required maxlength="500" rows="3" class="text-area" placeholder="请说明发生了什么，以及希望如何处理"></textarea>
                 <button type="submit" class="button button--ghost">提交争议</button>
               </form>
             </details>
+            <form id="statement-form" class="form-stack" hidden>
+              <label for="statement">补充面交情况</label>
+              <p>双方各可提交一次。说明对对方和管理员可见，提交后不可修改，请勿填写私人信息。</p>
+              <textarea id="statement" required maxlength="500" rows="3" class="text-area" placeholder="写明实际交付情况、争议点和你的诉求"></textarea>
+              <button type="submit" class="button button--ghost">提交说明</button>
+            </form>
             <p id="dispute-feedback" role="status"></p>
           </section>
 

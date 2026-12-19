@@ -16,6 +16,7 @@
       <div class="inbox-head">
         <h1>消息中心</h1>
         <span id="summary" role="status">正在读取…</span>
+        <button id="read-notices" type="button" class="btn light" hidden>通知全部已读</button>
         <button id="refresh" type="button" class="btn light">刷新</button>
       </div>
       <p id="notice" role="alert" hidden></p>
@@ -24,6 +25,7 @@
           <div id="filters" role="group" aria-label="筛选会话">
             <button data-kind="all" aria-pressed="true">全部</button>
             <button data-kind="unread" aria-pressed="false">未读</button>
+            <button data-kind="notification" aria-pressed="false">通知</button>
             <button data-kind="inquiry" aria-pressed="false">咨询</button>
             <button data-kind="order" aria-pressed="false">订单</button>
           </div>
@@ -33,8 +35,8 @@
           <a class="back" href="/market/inbox.html">‹ 全部消息</a>
           <div class="empty-room" id="intro">
             <img src="/market/assets/logo.svg" width="52" height="52" alt="" />
-            <h2>从一件心仪的商品聊起</h2>
-            <p>在商品详情页联系卖家，或从左侧打开已有会话。<br />订单留言会在对应的订单详情中打开。</p>
+            <h2>咨询、议价和交易进度</h2>
+            <p>选择一条私信继续沟通，或打开通知查看交易进度。<br />订单提醒和留言会直达对应的订单详情。</p>
             <a class="btn light" href="/">去逛集市</a>
           </div>
           <div id="chat" hidden>

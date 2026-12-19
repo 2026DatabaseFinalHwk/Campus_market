@@ -521,6 +521,16 @@ async function loadInitialData() {
   state.me = meResult.value;
   renderTradeNav({ me: state.me, activePage: "" });
 
+  if (!IS_MOCK && state.me.demo_verification && state.me.role === "admin") {
+    showFatal({
+      title: "请切换买家账号",
+      message: "演示管理员负责处理交易争议。请退出后用 demo_buyer 或其他已认证的普通账号下单。",
+      primaryHref: "/market/profile.html?api_mode=live",
+      primaryLabel: "前往个人中心",
+    });
+    return;
+  }
+
   if (productResult.status === "rejected") {
     throw productResult.reason;
   }

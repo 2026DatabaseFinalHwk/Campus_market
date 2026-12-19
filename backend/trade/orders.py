@@ -2,10 +2,9 @@
 
 from flask import request
 
-from ..auth import require_user, require_verified_student
+from ..auth import require_new_trade, require_user
 from ..common import ApiError, body, money, page_result, pagination, positive_id, timestamp
 from ..db import get_db
-from ..market.validation import campus_of
 from . import trade_bp
 from .procedures import amount, call, request_key
 from .protection import change_order
@@ -13,13 +12,23 @@ from .protection import change_order
 
 @trade_bp.post("/orders")
 def purchase():
-    buyer = require_verified_student()
+    buyer = require_new_trade()
     data = body()
     if data.keys() - {"product_id", "expected_price", "request_key"}:
         raise ApiError(400, "INVALID_FIELDS", "下单只需商品编号、确认价格和请求标识")
     product_id = positive_id(data.get("product_id"), "product_id")
     price = amount(data.get("expected_price"))
     key = request_key(data.get("request_key"))
+    if buyer["demo_verification"]:
+        # 旧演示库可能仍有管理员发布的商品。阻止新交易，已提交订单的原请求可重试。
+        with get_db().cursor() as cur:
+            cur.execute("""
+                SELECT 1 FROM products p JOIN users u ON u.user_id=p.seller_id
+                 WHERE p.product_id=%s AND u.role='admin'
+                   AND NOT EXISTS (SELECT 1 FROM payments WHERE buyer_id=%s AND request_key=%s)
+            """, (product_id, buyer["user_id"], key))
+            if cur.fetchone():
+                raise ApiError(409, "DEMO_ADMIN_LISTING", "演示管理员的历史商品不接受新订单，请选购其他商品")
     # 重试时商品可能已预订，交给存储过程先按买家和请求标识查重。
     return call("CALL sp_purchase_product(%s,%s,%s,%s)", (buyer["user_id"], product_id, price, key))
 
@@ -27,11 +36,13 @@ def purchase():
 # 成交标题、标签和价格取订单快照。旧订单可能没有付款记录，要保留在查询结果中。
 _ORDERS = """
     SELECT o.order_id, o.product_id, o.buyer_id, p.seller_id, o.product_title,
-           p.description AS product_description, o.expires_at, o.campus_snapshot,
+           p.campus AS product_campus, o.expires_at, o.delivered_at, o.campus_snapshot,
            o.category_snapshot, o.meetup_snapshot, c.category_name, p.meetup_location,
            d.dispute_id, d.reason AS dispute_reason, d.status AS dispute_status,
            d.created_at AS disputed_at, d.action AS dispute_action, d.resolution,
-           d.resolved_at, IF(d.reporter_id=o.buyer_id,'buyer','seller') AS reporter_role,
+           d.resolved_at, d.post_delivery, d.buyer_statement, d.seller_statement,
+           CASE WHEN d.system_opened THEN 'system' WHEN d.reporter_id=o.buyer_id THEN 'buyer'
+                ELSE 'seller' END AS reporter_role,
            o.status='pending' AND o.expires_at<=NOW()
                AND COALESCE(d.status,'')<>'open' AS expiry_due,
            o.status='cancelled' AND EXISTS (
@@ -46,7 +57,9 @@ _ORDERS = """
       FROM orders o
       JOIN products p ON p.product_id=o.product_id
       JOIN categories c ON c.category_id=p.category_id
-      LEFT JOIN order_disputes d ON d.order_id=o.order_id
+      LEFT JOIN order_disputes d ON d.dispute_id=(
+          SELECT MAX(dx.dispute_id) FROM order_disputes dx WHERE dx.order_id=o.order_id
+      )
       JOIN users b ON b.user_id=o.buyer_id
       JOIN users s ON s.user_id=p.seller_id
       LEFT JOIN payments pay ON pay.order_id=o.order_id
@@ -56,17 +69,22 @@ _ORDERS = """
 
 def _format_order(row):
     # 新订单使用下单时的面交信息，未保存快照的旧订单用当前商品资料补充。
-    description = row.pop("product_description")
-    row["campus"] = row["campus_snapshot"] or campus_of(description)
+    current_campus = row.pop("product_campus")
+    row["campus"] = row["campus_snapshot"] or current_campus
+    if row["campus"] == "未标注":
+        row["campus"] = None
     row["category_name"] = row["category_snapshot"] or row["category_name"]
     # 新订单下单时未填地点也要保留空值，只有升级前的订单才回退到当前商品。
     if row["category_snapshot"] is not None:
         row["meetup_location"] = row["meetup_snapshot"]
     row["expires_at"] = timestamp(row["expires_at"])
+    row["delivered_at"] = timestamp(row["delivered_at"])
     row["expiry_due"] = bool(row["expiry_due"])
     row["timed_out"] = bool(row["timed_out"])
     dispute = {
         "dispute_id": row.pop("dispute_id"), "status": row.pop("dispute_status"),
+        "post_delivery": bool(row.pop("post_delivery")),
+        "buyer_statement": row.pop("buyer_statement"), "seller_statement": row.pop("seller_statement"),
         "reason": row.pop("dispute_reason"), "reporter_role": row.pop("reporter_role"),
         "created_at": timestamp(row.pop("disputed_at")), "action": row.pop("dispute_action"),
         "resolution": row.pop("resolution"), "resolved_at": timestamp(row.pop("resolved_at")),
@@ -147,6 +165,17 @@ def order_detail(order_id):
             {**event, "changed_at": timestamp(event["changed_at"])}
             for event in cursor.fetchall()
         ]
+        if row["post_delivery"]:
+            cursor.execute(
+                """SELECT created_at, resolved_at, reason, resolution,
+                          IF(reporter_id=%s,'buyer','seller') AS reporter_role
+                     FROM order_disputes WHERE order_id=%s AND post_delivery=0""",
+                (row["buyer_id"], order_id),
+            )
+            previous = cursor.fetchone()
+            if previous:
+                row["prior_dispute"] = {**previous, "created_at": timestamp(previous["created_at"]),
+                                        "resolved_at": timestamp(previous["resolved_at"])}
     return _format_order(row)
 
 

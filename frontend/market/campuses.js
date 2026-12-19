@@ -7,10 +7,12 @@ export const campuses = new Map([
   ["珠海校区", "珠海市香洲区 · 唐家湾"],
 ]);
 
-// 兼容现有商品接口。只识别独立成段、完整匹配的末行，不猜测卖家正文里的地点。
+// 实时接口以独立字段为准。模拟商品和旧版接口仍可读出描述末尾的校区。
 const prefix = "交易校区：";
-export function readCampus(text) {
+export function readCampus(text, storedCampus) {
   const description = String(text ?? "").replace(/\r\n/g, "\n").trimEnd();
+  if (storedCampus !== undefined)
+    return { campus: campuses.has(storedCampus) ? storedCampus : "", description };
   const split = description.lastIndexOf("\n\n" + prefix);
   if (split !== -1) {
     const campus = description.slice(split + 2 + prefix.length);

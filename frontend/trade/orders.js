@@ -191,7 +191,8 @@ function emptyState() {
   const mark = createElement("div", "empty-state__mark", state.side === "buyer" ? "买" : "卖");
   mark.setAttribute("aria-hidden", "true");
   if (state.status) {
-    const title = createElement("h2", "", `暂无${orderStatusLabel(state.status)}的${sideLabel()}订单`);
+    const statusName = state.status === "pending" ? "进行中" : orderStatusLabel(state.status);
+    const title = createElement("h2", "", `暂无${statusName}的${sideLabel()}订单`);
     const clear = createElement("button", "button button--ghost", "查看全部状态");
     clear.type = "button";
     clear.addEventListener("click", () => setStatus(""));
@@ -228,6 +229,7 @@ function orderActionLink(order) {
     let action = "安排交付";
     if (order.dispute?.status === "open") action = "查看争议";
     else if (order.expiry_due) action = "查看进度";
+    else if (order.delivered_at) action = state.side === "buyer" ? "核实收货" : "查看进度";
     const link = createElement("a", "button button--primary button--sm", action);
     link.href = href;
     return link;
@@ -321,11 +323,15 @@ function createOrderCard(order) {
   if (order.status === "pending") {
     let hint;
     if (order.dispute?.status === "open") {
-      hint = "暂停交付，等待管理员处理";
+      hint = "款项继续冻结，双方可补充说明";
+    } else if (order.delivered_at) {
+      hint = order.expiry_due
+        ? "等待系统转交管理员，请勿重复交付"
+        : `请买家在 ${formatDateTime(order.expires_at)} 前确认收货或提出异议`;
     } else if (order.expiry_due) {
       hint = "请勿继续交付，系统正在处理退款";
     } else if (order.expires_at) {
-      hint = `请在 ${formatDateTime(order.expires_at)} 前完成交付并确认收货`;
+      hint = `请在 ${formatDateTime(order.expires_at)} 前申报交付或当面确认收货`;
     } else {
       hint = state.side === "buyer" ? "当面验收后确认收货" : "交付后请买家确认收货";
     }

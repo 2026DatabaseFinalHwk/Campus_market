@@ -63,6 +63,11 @@ def verify(app):
     for who in ("buyer", "other"):
         api(admin, "/admin/recharge", {"user_id": ids[who], "amount": "100.00",
                                        "request_key": "extended-" + who})
+    # 先查看充值通知，再独立核对下方议价和订单留言产生的未读数。
+    credits = [item["notification_id"] for item in api(buyer, "/inbox")["items"]
+               if item.get("event_type") == "top_up"]
+    check(len(credits), 1)
+    check(api(buyer, "/inbox/notifications/read", {"ids": credits})["marked"], 1)
     category = api(seller, "/categories")["items"][0]
     item = {"category_id": category["category_id"], "title": "校园通勤双肩包", "price": "25.00",
             "description": "使用两次\n\n交易校区：东校园", "negotiable": True, "original_price": "89.00",

@@ -10,9 +10,9 @@ const el = (id) => document.getElementById(id);
 const actions = {
   suspend: ["停用账号", "该账号将退出登录，恢复前无法使用。若仍有待交付订单，请先处理订单。"],
   resume: ["恢复账号", "用户可以重新登录。旧登录状态不会恢复。"],
-  takedown: ["强制下架", "商品将停止展示，待回复及已同意的报价将失效。处理原因会告知卖家。"],
-  release: ["解除限制", "商品仍处于下架状态，卖家可自行重新上架。已失效的报价不会恢复。"],
-  cancel_order: ["取消并退款", "将解冻买家款项，商品恢复在售。此操作无法撤回，提交前请核对订单。"],
+  takedown: ["限制展示", "商品将停止展示，待回复及已同意的报价将失效。处理原因会告知卖家。"],
+  release: ["解除限制", "预订和成交记录不变。已下架商品需卖家自行重新上架，已失效的报价不会恢复。"],
+  cancel_order: ["取消并退款", "将解冻买家款项。受限商品不会自动上架。此操作无法撤回，提交前请核对订单。"],
 };
 const groups = {
   users: {
@@ -21,11 +21,11 @@ const groups = {
   },
   products: {
     name: "商品", hint: "商品编号、标题、标签或卖家昵称",
-    filters: { on_sale: "在售", reserved: "已预订", sold: "已售出", offline: "已下架", moderated: "管理下架", hidden: "卖家已停用" },
+    filters: { on_sale: "在售", reserved: "已预订", sold: "已售出", offline: "已下架", moderated: "限制展示", hidden: "卖家已停用" },
   },
   orders: {
     name: "订单", hint: "订单编号、商品标题或买卖双方昵称",
-    filters: { pending: "待交付", completed: "已完成", cancelled: "已取消" },
+    filters: { pending: "进行中", completed: "已完成", cancelled: "已取消" },
   },
   actions: {
     name: "操作记录", hint: "记录编号、处理原因或管理员昵称",
@@ -116,29 +116,32 @@ function render(row, index) {
     const seller = userLink(row.seller_id, row.seller_nickname);
     const restricted = Boolean(row.moderation_reason);
     const hidden = row.is_suspended && row.status === "on_sale";
-    const badge = restricted ? "管理下架" : hidden ? "卖家已停用" : productStatusLabel(row.status);
+    const badge = restricted ? productStatusLabel(row.status) + " · 限制展示"
+      : hidden ? "卖家已停用" : productStatusLabel(row.status);
     const info = `卖家 ${seller} · ${esc(formatAmount(row.price))} · ${time} 发布`;
-    const tools = `<a href="/market/product.html?product_id=${Number(id)}&amp;api_mode=live">查看商品</a>` +
+    const tools = (restricted || hidden ? "" : `<a href="/market/product.html?product_id=${Number(id)}&amp;api_mode=live">查看商品</a>`) +
       link("orders", { product_id: id }, "相关订单") +
-      (["on_sale", "offline"].includes(row.status) ? actionButton(restricted ? "release" : "takedown", index) : "");
+      (restricted ? actionButton("release", index) : ["on_sale", "offline"].includes(row.status) ? actionButton("takedown", index) : "");
     return record(`#${id}　${row.title}`, info, row.moderation_reason, badge, restricted || hidden, tools);
   }
   if (tab === "orders") {
     const buyer = userLink(row.buyer_id, row.buyer_nickname);
     const seller = userLink(row.seller_id, row.seller_nickname);
     const info = `买家 ${buyer} · 卖家 ${seller} · ${time} 下单`;
-    const detail = `${formatAmount(row.deal_price)} · ${paymentStatusLabel(row.payment_status)}`;
+    const delivered = row.status === "pending" && row.delivered_at;
+    const detail = `${formatAmount(row.deal_price)} · ${paymentStatusLabel(row.payment_status)}` +
+      (delivered ? " · 申报交付于 " + formatDateTime(delivered) + "，逾期将转入争议处理" : "");
     const disputed = row.dispute_status === "open";
     let tools = link("products", { product_id: row.product_id }, "对应商品");
     if (disputed) tools += '<a href="./cases.html">去处理争议</a>';
     else if ([row.buyer_id, row.seller_id].includes(adminId)) {
       const side = row.buyer_id === adminId ? "buyer" : "seller";
       tools += `<a href="./order.html?order_id=${Number(row.order_id)}&amp;side=${side}">本人订单</a>`;
-    } else if (row.status === "pending" && row.payment_status === "held") {
+    } else if (!delivered && row.status === "pending" && row.payment_status === "held") {
       tools += actionButton("cancel_order", index);
     }
     return record(`订单 #${row.order_id}　${row.product_title}`, info, detail,
-      disputed ? "争议中" : orderStatusLabel(row.status), disputed, tools);
+      disputed ? "争议中" : delivered ? "待买家确认" : orderStatusLabel(row.status), disputed, tools);
   }
   const target = row.target_user_id ? link("users", { user_id: row.target_user_id }, `用户 #${row.target_user_id}`)
     : row.product_id ? link("products", { product_id: row.product_id }, `商品 #${row.product_id}`)

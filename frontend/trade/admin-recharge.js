@@ -269,6 +269,9 @@ function validateForm() {
   if (!userId) {
     return { error: "收款用户编号必须是正整数。", field: dom.userId };
   }
+  if (!IS_MOCK && userId === Number(state.me.user_id)) {
+    return { error: "管理员不能给自己充值，请填写其他用户的编号。", field: dom.userId };
+  }
 
   const amount = normalizeAmountInput(dom.amount.value);
   const amountCents = amount === null ? null : amountToCents(amount);

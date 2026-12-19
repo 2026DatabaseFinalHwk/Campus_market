@@ -11,6 +11,37 @@ from .db import get_db
 
 inbox_bp = Blueprint("inbox", __name__)
 
+EVENT_LABELS = {
+    "sale": "收到新订单", "delivered": "等待确认收货", "completed": "交易完成",
+    "cancelled": "订单取消", "top_up": "充值到账", "report": "举报结果",
+    "takedown": "商品限制展示", "release": "商品解除限制", "dispute": "订单争议",
+    "resumed": "恢复交易", "expires": "即将到期", "confirm_due": "请核实交付",
+}
+
+
+def remind_expiring():
+    """在到期检查后调用。每单在交付前、交付后分别至多提醒双方一次。"""
+    with get_db().cursor() as cur:
+        cur.execute("""
+            INSERT INTO notifications (user_id, event_type, source_id, order_id, content)
+            SELECT IF(side.is_buyer,p.buyer_id,p.seller_id),
+                   IF(o.delivered_at IS NULL,'expires','confirm_due'), o.order_id, o.order_id,
+                   IF(o.delivered_at IS NULL,
+                      '距离订单到期不足两小时，请及时面交。已交付时请卖家立即标记交付。',
+                      '距离确认期限不足两小时，请核实交付情况。逾期将转人工处理。')
+              FROM orders o JOIN payments p ON o.order_id=p.order_id AND p.status='held'
+              CROSS JOIN (SELECT 1 AS is_buyer UNION ALL SELECT 0) side
+             WHERE o.status='pending' AND o.expires_at>NOW() AND o.expires_at<=NOW()+INTERVAL 2 HOUR
+               AND NOT EXISTS (SELECT 1 FROM order_disputes d
+                                WHERE d.order_id=o.order_id AND d.status='open')
+               AND NOT EXISTS (SELECT 1 FROM notifications n
+                                WHERE n.user_id=IF(side.is_buyer,p.buyer_id,p.seller_id)
+                                  AND n.event_type=IF(o.delivered_at IS NULL,'expires','confirm_due')
+                                  AND n.source_id=o.order_id)
+            ON DUPLICATE KEY UPDATE notification_id=notifications.notification_id
+        """)
+        return cur.rowcount
+
 
 def mark_order_read(cur, order_id, user_id, last_message_id):
     """调用者已校验订单参与人。旧标签页的响应不能使已读位置倒退。"""
@@ -36,9 +67,26 @@ def unread():
                JOIN order_messages m ON m.order_id=o.order_id
                LEFT JOIN order_message_reads r ON r.order_id=o.order_id AND r.user_id=%s
                WHERE %s IN (o.buyer_id,p.seller_id) AND m.sender_id<>%s
-                 AND m.message_id>COALESCE(r.last_message_id,0)) AS unread_count
-        """, (uid,) * 5)
+                 AND m.message_id>COALESCE(r.last_message_id,0))
+            + (SELECT COUNT(*) FROM notifications WHERE user_id=%s AND read_at IS NULL) AS unread_count
+        """, (uid,) * 6)
         return cur.fetchone()
+
+
+@inbox_bp.post("/inbox/notifications/read")
+def read_notifications():
+    """只确认本次点击或看到的通知，不对刚刚到达的通知或私信进行提前确认。"""
+    uid = require_user()["user_id"]
+    data = body()
+    ids = data.get("ids")
+    if set(data) != {"ids"} or not isinstance(ids, list) or not 1 <= len(ids) <= 100:
+        raise ApiError(400, "INVALID_IDS", "每次可确认 1 至 100 条通知")
+    ids = sorted({positive_id(n, "notification_id") for n in ids})
+    with get_db().cursor() as cur:
+        cur.execute("""
+            UPDATE notifications SET read_at=NOW(6) WHERE user_id=%s AND read_at IS NULL
+              AND notification_id IN (""" + ",".join(["%s"] * len(ids)) + ")", (uid, *ids))
+        return {"marked": cur.rowcount}
 
 
 @inbox_bp.get("/inbox")
@@ -73,6 +121,19 @@ def inbox():
              WHERE %s IN (o.buyer_id,p.seller_id)
         """, (uid,) * 5)
         items.extend(cur.fetchall())
+        cur.execute("""
+            SELECT 'notification' AS kind, n.notification_id, n.event_type,
+                   n.order_id, n.product_id, COALESCE(o.product_title,p.title) AS title,
+                   n.created_at AS updated_at, n.content AS last_message, 0 AS is_mine,
+                   n.read_at IS NULL AS unread_count
+              FROM notifications n
+              LEFT JOIN orders o ON n.order_id=o.order_id
+              LEFT JOIN products p ON n.product_id=p.product_id
+             WHERE n.user_id=%s ORDER BY n.notification_id DESC
+        """, (uid,))
+        for row in cur.fetchall():
+            row["peer_nickname"] = EVENT_LABELS[row["event_type"]]
+            items.append(row)
     items.sort(key=lambda x: x["updated_at"], reverse=True)
     for item in items:
         item["updated_at"] = timestamp(item["updated_at"])
@@ -183,6 +244,11 @@ def conversation(thread_id):
         offer = cur.fetchone() if _negotiable(row) else None
         if offer:
             offer["amount"] = money(offer["amount"])
+        # 同一商品可能重新上架。只向本次会话双方展示他们之间的进行中订单。
+        cur.execute("""
+            SELECT order_id FROM orders WHERE product_id=%s AND buyer_id=%s AND status='pending'
+        """, (row["product_id"], row["buyer_id"]))
+        active = cur.fetchone()
     items = list(reversed(messages[:50]))
     for msg in items:
         msg["created_at"] = timestamp(msg["created_at"])
@@ -192,7 +258,8 @@ def conversation(thread_id):
         "price": money(row["price"]), "status": row["status"], "is_buyer": buyer,
         "peer_nickname": row["seller"] if buyer else row["buyer"],
         "can_message": _available(row), "negotiable": _negotiable(row),
-        "active_offer": offer, "items": items, "has_more": len(messages) > 50,
+        "active_offer": offer, "active_order_id": active["order_id"] if active else None,
+        "items": items, "has_more": len(messages) > 50,
     }
 
 
@@ -248,8 +315,8 @@ def offer_price(thread_id):
 @inbox_bp.post("/inbox/offers/<int:offer_id>/<decision>")
 def decide(offer_id, decision):
     uid = require_user()["user_id"]
-    if decision not in ("accept", "reject") or (request.get_data() and body()):
-        raise ApiError(400, "INVALID_DECISION", "请选择同意或拒绝此报价")
+    if decision not in ("accept", "reject", "withdraw") or (request.get_data() and body()):
+        raise ApiError(400, "INVALID_DECISION", "请选择同意、拒绝或撤回此报价")
     with _write() as cur:
         # 先定位会话，随后按与下单相同的顺序锁定商品，最后重新检查并锁定报价。
         cur.execute("""SELECT t.thread_id FROM product_offers po
@@ -260,7 +327,9 @@ def decide(offer_id, decision):
             raise ApiError(404, "OFFER_NOT_FOUND", "报价不存在")
         thread_id = ref["thread_id"]
         row = _thread(cur, thread_id, uid, lock=True)
-        if uid != row["seller_id"]:
+        if decision == "withdraw" and uid != row["buyer_id"]:
+            raise ApiError(403, "FORBIDDEN", "只有出价买家可以撤回报价")
+        if decision != "withdraw" and uid != row["seller_id"]:
             raise ApiError(403, "FORBIDDEN", "只有卖家能答复报价")
         cur.execute("""SELECT amount,status,listed_price FROM product_offers
                        WHERE offer_id=%s FOR UPDATE""", (offer_id,))
@@ -268,8 +337,11 @@ def decide(offer_id, decision):
         if (offer["status"] != "pending" or not _negotiable(row)
                 or offer["listed_price"] != row["price"] or not row["buyer_verified"]):
             raise ApiError(409, "OFFER_INACTIVE", "报价已处理或失效，请刷新会话")
-        status = "accepted" if decision == "accept" else "rejected"
+        status, text = {
+            "accept": ("accepted", "卖家同意了报价"),
+            "reject": ("rejected", "卖家拒绝了报价"),
+            "withdraw": ("withdrawn", "买家撤回了报价"),
+        }[decision]
         cur.execute("UPDATE product_offers SET status=%s WHERE offer_id=%s", (status, offer_id))
-        text = "卖家同意了报价" if decision == "accept" else "卖家拒绝了报价"
         _send(cur, thread_id, uid, f"{text} ¥{money(offer['amount'])}", offer_id)
         return {"offer_id": offer_id, "amount": money(offer["amount"]), "status": status}

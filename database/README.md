@@ -21,13 +21,17 @@
 | `011_protection.sql` | 订单争议、商品举报和退款触发器 |
 | `012_management.sql` | 管理员操作记录及取消订单审计触发器 |
 | `013_negotiated_purchase.sql` | 更新下单过程，按当前买家的有效报价或公开标价冻结金额 |
+| `014_campus.sql` | 独立商品校区，迁移旧描述末尾的校区，增加筛选和成交日期索引 |
+| `015_fulfillment.sql` | 卖家申报交付、双方补充说明、超时转人工和争议结算 |
+| `016_reports.sql` | 隐藏违规商品并保留订单与资金记录，受限商品退款后不自动上架 |
+| `017_notifications.sql` | 站内通知、事件去重和买家撤回报价 |
 | `check_marketplace.sql` | 只读检查项目的表、字段和数据库对象，判断从哪一步升级 |
 
 ## 已有数据库如何升级
 
 先停止旧服务。若仅用 `--demo`，重启演示命令会按检查结果依次升级演示库，跳过下面的手动步骤。下文所有 `SOURCE` 都指向普通项目库 `campus_market`。`013` 会替换同名下单过程，保留原签名和历史交易。安装时请暂停业务写入，并在 `READY` 后再启动新版后端。
 
-完整设计见[小组 E-R 图和数据字典](../docs/marketplace-v2.md)。确认这些文件都在 `database` 目录下，暂停应用写入。MySQL 的结构变更会隐式提交，不能指望一次 `ROLLBACK` 撤销整个升级。
+当前表结构见[数据库设计](../docs/database-design.md)，早期交易模型见[V2 E-R 图和数据字典](../docs/marketplace-v2.md)。确认所需脚本都在 `database` 目录下，暂停应用写入。MySQL 的结构变更会隐式提交，不能指望一次 `ROLLBACK` 撤销整个升级。
 
 **第一步，在项目根目录的 PowerShell 中备份。** 备份放在仓库的上一级，保存在本机，不要提交到 GitHub。命令如果报错或备份文件为空，先停下检查。
 
@@ -63,7 +67,11 @@ SOURCE database/check_marketplace.sql;
 | `NEED_011` | 运行 `SOURCE database/011_protection.sql;` 后再次自检 |
 | `NEED_012` | 运行 `SOURCE database/012_management.sql;` 后再次自检 |
 | `NEED_013` | 运行 `SOURCE database/013_negotiated_purchase.sql;` 后再次自检 |
-| `READY` | 已具备 `013` 版所检查的对象，无需继续升级 |
+| `NEED_014` | 运行 `SOURCE database/014_campus.sql;` 后再次自检 |
+| `NEED_015` | 运行 `SOURCE database/015_fulfillment.sql;` 后再次自检 |
+| `NEED_016` | 运行 `SOURCE database/016_reports.sql;` 后再次自检 |
+| `NEED_017` | 运行 `SOURCE database/017_notifications.sql;` 后再次自检 |
+| `READY` | 已具备 `017` 版所检查的对象，无需继续升级 |
 | `CHECK_REQUIRED` 或任何 `ERROR` | 停止，保留备份和完整报错，核对已有列、约束与应用过的脚本。不要删库或强行执行下一份脚本 |
 
 ```sql
@@ -76,14 +84,18 @@ SOURCE database/010_inbox.sql;
 SOURCE database/011_protection.sql;
 SOURCE database/012_management.sql;
 SOURCE database/013_negotiated_purchase.sql;
+SOURCE database/014_campus.sql;
+SOURCE database/015_fulfillment.sql;
+SOURCE database/016_reports.sql;
+SOURCE database/017_notifications.sql;
 SOURCE database/check_marketplace.sql;
 ```
 
-`READY` 时应看到 19 张表、2 个视图、5 个过程、13 个触发器、3 个 `005` 字段和 2 个标签约束。最后的 `columns_007, unique_007, checks_007` 应分别为 `5, 2, 3`。检查还核对订单留言表的 `CM008` 标记、字段、主键、订单消息索引、外键和启用的内容约束，输出列保持原样。它不验证全部定义、分类或实际余额。旧钱包开户时间和旧订单标签保留空值。
+`READY` 时应看到 20 张表、2 个视图、5 个过程、26 个触发器、3 个 `005` 字段和 2 个标签约束。最后的 `columns_007, unique_007, checks_007` 应分别为 `5, 2, 3`。检查还核对订单留言表的 `CM008` 标记、字段、主键、订单消息索引、外键和启用的内容约束，输出列保持原样。它不验证全部定义、分类或实际余额。旧钱包开户时间和旧订单标签保留空值。
 
 `007` 不新增表，不更改原角色、密码、订单或余额。原用户默认未认证。已经成功升级的库重复执行时不重写已绑定的信息。遇到同名冲突或部分字段缺失时请停止，检查 `SHOW CREATE TABLE users\G`，不要手动删除同名列。
 
-`008` 只增加 `order_messages`，不为旧订单编造留言。普通项目库需手动执行上述 `SOURCE`。演示程序启动时会把已有 `007` 及以后的演示库逐步升级到 `013`，这不会替其他组员升级自己的数据库。同名表若已存在但结构不同，检查会返回 `CHECK_REQUIRED`，不能仅凭 `CREATE TABLE IF NOT EXISTS` 未报错就继续。
+`008` 只增加 `order_messages`，不为旧订单编造留言。普通项目库需手动执行上述 `SOURCE`。演示程序启动时会把已有 `007` 及以后的演示库逐步升级到 `017`，这不会替其他组员升级自己的数据库。同名表若已存在但结构不同，检查会返回 `CHECK_REQUIRED`，不能仅凭 `CREATE TABLE IF NOT EXISTS` 未报错就继续。
 
 ## 新建数据库
 
@@ -143,6 +155,10 @@ SOURCE database/010_inbox.sql;
 SOURCE database/011_protection.sql;
 SOURCE database/012_management.sql;
 SOURCE database/013_negotiated_purchase.sql;
+SOURCE database/014_campus.sql;
+SOURCE database/015_fulfillment.sql;
+SOURCE database/016_reports.sql;
+SOURCE database/017_notifications.sql;
 SOURCE database/check_marketplace.sql;
 ```
 
@@ -165,7 +181,7 @@ SHOW CREATE TABLE orders\G
 SHOW CREATE TABLE wallets\G
 ```
 
-`SHOW FULL TABLES` 会同时列出 `v_seller_ratings` 和 `v_wallet_ledger` 两个视图（`VIEW`）。另外 19 行是实际存储数据的表（`BASE TABLE`）。
+`SHOW FULL TABLES` 会同时列出 `v_seller_ratings` 和 `v_wallet_ledger` 两个视图（`VIEW`）。另外 20 行是实际存储数据的表（`BASE TABLE`）。
 
 - `users`
 - `categories`
@@ -186,6 +202,7 @@ SHOW CREATE TABLE wallets\G
 - `order_disputes`
 - `product_reports`
 - `admin_actions`
+- `notifications`
 
 分类包含“教材书籍、数码产品、生活用品、文体用品、其他”。如果库里原本还有其他分类，脚本会保留它们；不要依赖某个分类的固定编号，应通过查询取得实际 `category_id`。
 
@@ -213,7 +230,7 @@ python tests/verify_wallet.py --mysql mysql --protocol TCP --host 127.0.0.1 --po
 
 钱包验证与基础表验证分开运行。2026-12-06 已在隔离 MySQL 8.4.13 实例通过全部 135 项钱包检查，成功输出为 `All 135 wallet checks passed.`。覆盖充值、购买冻结、收款、取消、重复操作、故障回滚、并发场景与资金对账，详见验证记录。
 
-最后验证升级流程、订单标签快照、评分和流水关联。该脚本也会验证学生认证字段、订单留言结构与约束、`NEED_008` 至 `NEED_013` 各阶段、结构异常诊断以及重复升级后原有数据和留言的保留。留言的参与方权限和发送状态由 API 检查，数据库测试不替代接口测试。
+最后验证升级流程、订单标签快照、评分和流水关联。该脚本也会验证学生认证字段、订单留言结构与约束、`NEED_008` 至 `NEED_017` 各阶段、结构异常诊断以及重复升级后原有数据和留言的保留。留言的参与方权限和发送状态由 API 检查，数据库测试不替代接口测试。
 
 ```powershell
 python tests/verify_marketplace.py --mysql mysql --protocol TCP --host 127.0.0.1 --port 3306 --user root --password-prompt
@@ -246,3 +263,15 @@ python tests/verify_marketplace.py --mysql mysql --protocol TCP --host 127.0.0.1
 公共初始化数据应使用虚构内容。不要提交本机 MySQL 安装目录或数据目录、真实个人信息、实际密码、私有连接配置或含真实数据的备份。网站用户的 `password_hash` 应由后端使用密码哈希算法生成，不填写 MySQL root 密码，也不直接保存明文登录密码。
 
 后端应根据已经验证的登录身份传入操作者，不能直接相信前端传来的用户 ID。应用连接使用专用数据库账号并按需授权，不把 root 凭据交给页面或组员客户端。直接用 root 修改钱包、付款或订单记录会绕开业务入口，应只用于维护和排查。
+
+
+## 交易与数据专项检查
+
+在项目根目录运行以下脚本。它们使用随机临时库，不会向普通库或日常演示库追加商品。
+
+~~~powershell
+.\.venv\Scripts\python.exe tests/demo_flow.py
+.\.venv\Scripts\python.exe tests/verify_performance.py
+~~~
+
+第一项模拟导入中断、重试和旧商品修改，校对订单、支付、余额、流水与图片。第二项构造一万件商品与两千笔统计样本，输出索引执行计划，比较校区查询结果和按日、分类、校区的成交笔数及金额。性能样本仅用于查询基准，不代表真实交易。

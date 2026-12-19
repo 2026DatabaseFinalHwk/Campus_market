@@ -1,12 +1,12 @@
 """商品、分类和收藏接口。应用入口统一加 /api 前缀。"""
 
-from flask import Blueprint, request
+from flask import Blueprint, current_app, request
 from pymysql.err import IntegrityError
 
-from ..auth import current_user, require_user, require_verified_student
+from ..auth import current_user, require_new_trade, require_user
 from ..common import ApiError, body, money, page_result, pagination, positive_id, timestamp
 from ..db import get_db
-from .validation import CAMPUSES, CAMPUS_LABEL, campus_of, price_bound, product_fields
+from .validation import CAMPUSES, price_bound, product_fields
 
 market_bp = Blueprint("market", __name__)
 
@@ -20,10 +20,10 @@ def categories():
 
 
 _FIELDS = """
-    p.product_id, p.seller_id, p.category_id, p.title, p.description,
+    p.product_id, p.seller_id, p.category_id, p.title, p.description, p.campus,
     p.listing_tag, p.price, p.status, p.created_at, p.updated_at,
     p.item_condition, p.original_price, p.negotiable, p.meetup_location,
-    p.moderation_reason, u.is_suspended AS seller_suspended,
+    p.moderation_reason, u.is_suspended AS seller_suspended, u.role AS seller_role,
     EXISTS(SELECT 1 FROM favorites f
            WHERE f.product_id=p.product_id AND f.user_id=%s) AS is_favorite
 """
@@ -35,11 +35,13 @@ def _product(row, user_id):
         row.pop("moderation_reason")
     if blocked and row["status"] == "on_sale":
         row["status"] = "offline"
-    row["can_purchase"] = row["status"] == "on_sale"
+    seller_role = row.pop("seller_role")
+    row["can_purchase"] = row["status"] == "on_sale" and not (
+        current_app.config["DEMO_VERIFICATION"] and seller_role == "admin"
+    )
     row["negotiable"] = bool(row["negotiable"])
     if row["original_price"] is not None:
         row["original_price"] = money(row["original_price"])
-    row["campus"] = campus_of(row["description"])
     row["is_favorite"] = bool(row["is_favorite"])
     row["price"] = money(row["price"])
     row["created_at"] = timestamp(row["created_at"])
@@ -57,6 +59,8 @@ def _market_query():
         raise ApiError(400, "INVALID_SORT", "请选择最新发布、价格从低到高或从高到低")
     clause = """FROM products p JOIN users u ON u.user_id=p.seller_id
                 WHERE p.status='on_sale' AND p.moderation_reason IS NULL AND u.is_suspended=0"""
+    if current_app.config["DEMO_VERIFICATION"]:
+        clause += " AND u.role<>'admin'"
     args = []
     if "category_id" in request.args:
         category = request.args["category_id"]
@@ -68,15 +72,15 @@ def _market_query():
     if len(keyword) > 120:
         raise ApiError(400, "INVALID_QUERY", "搜索关键词最多 120 个字符")
     if keyword:
-        clause += " AND (INSTR(p.title,%s)>0 OR INSTR(p.description,%s)>0 OR INSTR(p.listing_tag,%s)>0)"
-        args.extend([keyword] * 3)
+        clause += """ AND (INSTR(p.title,%s)>0 OR INSTR(p.description,%s)>0
+                       OR INSTR(p.listing_tag,%s)>0 OR INSTR(p.campus,%s)>0)"""
+        args.extend([keyword] * 4)
     if "campus" in request.args:
         campus = request.args["campus"]
         if campus not in CAMPUSES:
             raise ApiError(400, "INVALID_CAMPUS", "请选择有效的交易校区")
-        # 只认最后一个完整段落，避免把正文提到的其他校园当作面交地点。
-        clause += " AND (p.description LIKE %s OR p.description LIKE %s)"
-        args.extend(["%\n\n" + CAMPUS_LABEL + campus, "%\r\n\r\n" + CAMPUS_LABEL + campus])
+        clause += " AND p.campus=%s"
+        args.append(campus)
     low = price_bound(request.args.get("min_price"))
     high = price_bound(request.args.get("max_price"))
     if low is not None and high is not None and low > high:
@@ -194,12 +198,12 @@ def detail(product_id):
 @market_bp.patch("/products/<int:product_id>")
 def save_product(product_id=None):
     creating = product_id is None
-    user = require_verified_student() if creating else require_user()
+    user = require_new_trade() if creating else require_user()
     fields, images = product_fields(body(), creating=creating)
     if not creating:
         positive_id(product_id)
         if fields.get("status") == "on_sale":
-            require_verified_student()
+            require_new_trade()
     seller_id = user["user_id"]
     db = get_db()
     # 商品和全部配图必须一起提交。修改时先锁定商品，和下单过程按同一顺序加锁。
@@ -213,11 +217,12 @@ def save_product(product_id=None):
             if creating:
                 cur.execute("""
                     INSERT INTO products (seller_id, category_id, title, description, price, listing_tag,
-                                          item_condition, original_price, negotiable, meetup_location)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                                          item_condition, original_price, negotiable, meetup_location, campus)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """, (seller_id, fields["category_id"], fields["title"], fields["description"],
                       fields["price"], fields.get("listing_tag"), fields.get("item_condition"),
-                      fields.get("original_price"), fields.get("negotiable", False), fields.get("meetup_location")))
+                      fields.get("original_price"), fields.get("negotiable", False), fields.get("meetup_location"),
+                      fields.get("campus")))
                 product_id = cur.lastrowid
             else:
                 cur.execute("""
@@ -230,7 +235,7 @@ def save_product(product_id=None):
                 if current["seller_id"] != seller_id:
                     raise ApiError(403, "FORBIDDEN", "只能编辑自己发布的商品")
                 if current["moderation_reason"] is not None:
-                    raise ApiError(409, "PRODUCT_MODERATED", "管理员已下架此商品，暂时不能编辑或重新上架")
+                    raise ApiError(409, "PRODUCT_MODERATED", "管理员已限制展示此商品，暂时不能编辑或重新上架")
                 if current["status"] not in ("on_sale", "offline"):
                     raise ApiError(409, "PRODUCT_UNAVAILABLE", "已预订或已售商品不可修改")
                 if fields:
