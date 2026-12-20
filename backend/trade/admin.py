@@ -5,6 +5,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 from flask import request
 
+from .. import pilot
 from ..auth import require_admin
 from ..common import ApiError, body, money, positive_id
 from ..db import get_db
@@ -28,11 +29,15 @@ def recharge():
         raise ApiError(400, "INVALID_REMARK", "备注须为不超过 255 字的文本")
 
     with get_db().cursor() as cursor:
-        cursor.execute("SELECT is_verified FROM users WHERE user_id=%s", (recipient,))
+        cursor.execute("SELECT user_id, username, role, is_verified, verification_method, is_suspended FROM users WHERE user_id=%s",
+                       (recipient,))
         target = cursor.fetchone()
     if target is None:
         raise ApiError(404, "USER_NOT_FOUND", "收款用户不存在")
-    if not target["is_verified"]:
+    if pilot.restricted_market():
+        if not pilot.can_trade(target) or target["is_suspended"]:
+            raise ApiError(403, "PILOT_TRADE_RESTRICTED", "只能给有交易资格且未停用的用户充值")
+    elif not target["is_verified"]:
         raise ApiError(409, "TARGET_NOT_VERIFIED", "收款用户尚未完成学生认证")
     result = call(
         "CALL sp_admin_top_up(%s,%s,%s,%s,%s)",

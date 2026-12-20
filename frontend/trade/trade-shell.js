@@ -1,4 +1,5 @@
 import { watchUnread } from "../shared/unread.js";
+import { accountStatus } from "../shared/account.js";
 import {
   IS_MOCK,
   MOCK_SCENARIO,
@@ -176,9 +177,7 @@ export function renderTradeNav({ me = null, activePage = "" } = {}) {
   if (me.role === "admin") {
     account.textContent = nickname === "管理员" ? "管理员" : `${nickname} · 管理员`;
   } else {
-    account.textContent = `${nickname} · ${
-      me.is_verified ? "已认证" : "未认证"
-    }`;
+    account.textContent = `${nickname} · ${accountStatus(me)}`;
   }
   nav.append(account);
 

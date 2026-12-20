@@ -1,4 +1,5 @@
 import { request } from "../shared/api.js";
+import { canTrade } from "../shared/account.js";
 import { renderNav } from "../shared/nav.js";
 import { campuses } from "./campuses.js";
 import { preparePhoto } from "./image-files.js";
@@ -53,7 +54,12 @@ function renderIdentity() {
   renderNav($("cm-nav"), { user, login, orders });
   $("display-name").textContent = user.nickname;
   $("uid").textContent = "@" + user.username + " · 用户编号 " + user.user_id;
-  $("verification").textContent = user.is_verified ? verification(user) : "去认证";
+  const schoolLogin = user.verification_method === "sso";
+  password.closest("details").hidden = schoolLogin;
+  $("sso-note").hidden = !schoolLogin;
+  $("logout").textContent = schoolLogin ? "退出集市" : "退出登录";
+  $("verification").textContent = canTrade(user) || ((user.email_registration || user.sysu_sso) && user.role === "admin")
+    ? verification(user) : user.email_registration ? "验证校园邮箱" : "去认证";
   $("initial").textContent = Array.from(user.nickname)[0] || "我";
   $("initial").hidden = false;
   avatar.hidden = true;
@@ -78,7 +84,7 @@ function renderProfile(profile) {
   details.elements.nickname.value = user.nickname;
   details.elements.bio.value = user.bio || "";
   details.elements.campus.value = user.campus || "";
-  password.elements.username.value = user.username;
+  password.elements.username.value = user.verification_method === "sso" ? "" : user.username;
   updateCounter();
 }
 
@@ -148,6 +154,7 @@ $("remove").onclick = () => {
 password.oninput = () => message("password-note", "");
 password.onsubmit = (event) => {
   event.preventDefault();
+  if (!user || user.verification_method === "sso") return;
   const { old_password, new_password, confirm } = Object.fromEntries(new FormData(password));
   if (new_password !== confirm) return message("password-note", "两次输入的新密码不一致");
   submit("password-note", async () => {

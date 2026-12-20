@@ -5,6 +5,7 @@ from contextlib import contextmanager
 import pymysql
 from flask import current_app, request
 
+from .. import pilot
 from ..auth import require_admin, require_user
 from ..common import ApiError, body, money, page_result, pagination, positive_id, timestamp
 from ..db import get_db
@@ -43,6 +44,7 @@ def _locked_order(order_id, *, wait=4):
             row = cur.fetchone()
             if not row:
                 raise ApiError(404, "ORDER_NOT_FOUND", "订单不存在")
+            pilot.require_pair(row["buyer_id"], row["seller_id"])
             yield cur, row
         finally:
             cur.execute("SELECT RELEASE_LOCK(CONCAT(LEFT(DATABASE(),40),':order:',%s))", (order_id,))

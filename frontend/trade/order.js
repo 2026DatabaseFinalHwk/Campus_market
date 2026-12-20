@@ -1,3 +1,4 @@
+import { canTrade, withoutTradeAccess } from "../shared/account.js";
 import { progressLabel } from "./order-progress.js";
 import { requestJson } from "./trade-http.js";
 import { IS_MOCK } from "./trade-api.js";
@@ -929,7 +930,7 @@ async function loadWallet() {
     return;
   }
 
-  if (!state.me.is_verified) {
+  if (!canTrade(state.me)) {
     state.wallet = null;
     state.walletStatus = "verification";
     state.walletError = "";
@@ -956,7 +957,7 @@ async function loadWallet() {
     }
     state.wallet = null;
     if (isVerificationRequired(error)) {
-      state.me = { ...state.me, is_verified: false };
+      state.me = withoutTradeAccess(state.me);
       state.walletStatus = "verification";
       state.walletError = "";
       renderTradeNav({ me: state.me, activePage: "orders" });

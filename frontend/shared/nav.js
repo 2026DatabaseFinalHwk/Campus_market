@@ -53,7 +53,7 @@ export function renderNav(container, { user, login, orders, mock = false }) {
     (user?.role === "admin" && !mock ? '<a href="/trade/admin.html">管理后台</a>' : "") +
     "</nav>" +
     '<div class="cm-user">' +
-    (mock ? "<small>模拟预览</small>" : "") +
+    (mock ? "<small>模拟预览</small>" : user?.is_test_account ? "<small>测试账号</small>" : "") +
     '<a class="cm-account" href="' +
     (user ? (mock ? "/market/mine.html" : "/market/profile.html") : esc(login)) +
     '">' +

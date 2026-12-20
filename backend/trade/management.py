@@ -1,6 +1,7 @@
 """管理员检索、账号停用、商品下架及操作记录，不提供私信读取权限。"""
-from flask import request
+from flask import current_app, request
 
+from .. import email_verification, pilot
 from ..auth import require_admin
 from ..common import ApiError, body, money, page_result, pagination, positive_id, timestamp
 from ..db import get_db
@@ -154,6 +155,8 @@ def _listing(fields, source, key, search, statuses, id_columns):
         items = cur.fetchall()
     for row in items:
         row["created_at"] = timestamp(row["created_at"])
+        if pilot.enabled() and "is_verified" in row:
+            row["is_test_account"] = pilot.is_trader(row)
         if "delivered_at" in row:
             row["delivered_at"] = timestamp(row["delivered_at"])
         for key in ("is_verified", "is_suspended"):
@@ -167,8 +170,9 @@ def _listing(fields, source, key, search, statuses, id_columns):
 
 @trade_bp.get("/admin/users")
 def list_users():
+    verification = ", u.verification_method" if email_verification.enabled() or current_app.config.get("SYSU_SSO") else ""
     return _listing(
-        "u.user_id, u.username, u.nickname, u.role, u.is_verified, u.is_suspended, u.created_at",
+        "u.user_id, u.username, u.nickname, u.role, u.is_verified, u.is_suspended, u.created_at" + verification,
         "users u", "u.user_id", ("u.nickname", "u.username"),
         {"active": "u.is_suspended=0", "suspended": "u.is_suspended=1",
          "unverified": "u.is_verified=0", "admin": "u.role='admin'"},

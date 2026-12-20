@@ -1,4 +1,5 @@
 import { esc, renderNav } from "../shared/nav.js";
+import { canTrade } from "../shared/account.js";
 import { api, gate, mock, params, productId, statusLabel, tradeLink } from "./service.js";
 import { amountOf } from "./listing.js";
 
@@ -87,7 +88,7 @@ function renderBargain(data) {
         '<button class="btn light" data-action="withdraw">撤回报价</button>'}`;
   }
   if (!data.is_buyer) return data.negotiable ? "可议价 · 买家出价后可在这里答复" : "该商品暂不接受议价";
-  if (!user.is_verified) {
+  if (!canTrade(user)) {
     return `<span>完成认证后可购买${data.negotiable ? "或出价" : ""}</span>
       <a href="${esc(gate("verify"))}" class="btn light">去认证</a>`;
   }

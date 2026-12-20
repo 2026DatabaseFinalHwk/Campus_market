@@ -1,4 +1,5 @@
 import { renderNav } from "../shared/nav.js";
+import { canTrade } from "../shared/account.js";
 import { api, gate, params, back, mock, tradeLink, here, needsVerification } from "./service.js";
 import { catalog, detail, manage } from "./products.js";
 import { auth, verify, editor } from "./forms.js";
@@ -54,7 +55,7 @@ async function start() {
     });
     if (!user && !["index", "product", "login"].includes(page))
       return location.replace(gate("login"));
-    if (page === "edit" && !params.has("product_id") && !user.is_verified)
+    if (page === "edit" && !params.has("product_id") && !canTrade(user))
       return location.replace(gate("verify"));
     const context = { app, user, run, toast, page };
     const render = {
@@ -92,7 +93,7 @@ document.addEventListener("click", async (e) => {
     sessionStorage.setItem("market-trade-preview", "1");
   }
   if (!user) return location.assign(gate("login", link.pathname + link.search));
-  if (!user.is_verified && needsVerification(link.pathname))
+  if (!canTrade(user) && needsVerification(link.pathname))
     return location.assign(gate("verify", link.pathname + link.search));
   location.assign(link.href);
 });

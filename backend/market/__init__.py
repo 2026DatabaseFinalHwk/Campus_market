@@ -3,6 +3,7 @@
 from flask import Blueprint, current_app, request
 from pymysql.err import IntegrityError
 
+from .. import pilot
 from ..auth import current_user, require_new_trade, require_user
 from ..common import ApiError, body, money, page_result, pagination, positive_id, timestamp
 from ..db import get_db
@@ -24,6 +25,7 @@ _FIELDS = """
     p.listing_tag, p.price, p.status, p.created_at, p.updated_at,
     p.item_condition, p.original_price, p.negotiable, p.meetup_location,
     p.moderation_reason, u.is_suspended AS seller_suspended, u.role AS seller_role,
+    u.username AS seller_username, u.is_verified AS seller_verified, u.verification_method AS seller_method,
     EXISTS(SELECT 1 FROM favorites f
            WHERE f.product_id=p.product_id AND f.user_id=%s) AS is_favorite
 """
@@ -35,10 +37,16 @@ def _product(row, user_id):
         row.pop("moderation_reason")
     if blocked and row["status"] == "on_sale":
         row["status"] = "offline"
-    seller_role = row.pop("seller_role")
+    # 仅在服务端核对卖家身份，不向访客披露登录名和核验信息。
+    seller = {"user_id": row["seller_id"], "role": row.pop("seller_role"),
+              "username": row.pop("seller_username"), "is_verified": row.pop("seller_verified"),
+              "verification_method": row.pop("seller_method")}
     row["can_purchase"] = row["status"] == "on_sale" and not (
-        current_app.config["DEMO_VERIFICATION"] and seller_role == "admin"
+        current_app.config["DEMO_VERIFICATION"] and seller["role"] == "admin"
     )
+    if pilot.restricted_market():
+        row["can_purchase"] = (row["can_purchase"] and pilot.can_trade(seller)
+                               and (not pilot.enabled() or user_id != current_app.config["PILOT_IDS"]["admin"]))
     row["negotiable"] = bool(row["negotiable"])
     if row["original_price"] is not None:
         row["original_price"] = money(row["original_price"])
@@ -198,7 +206,7 @@ def detail(product_id):
 @market_bp.patch("/products/<int:product_id>")
 def save_product(product_id=None):
     creating = product_id is None
-    user = require_new_trade() if creating else require_user()
+    user = require_new_trade() if creating or pilot.enabled() else require_user()
     fields, images = product_fields(body(), creating=creating)
     if not creating:
         positive_id(product_id)

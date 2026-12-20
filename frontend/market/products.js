@@ -1,4 +1,5 @@
 import { esc, icon } from "../shared/nav.js";
+import { canTrade } from "../shared/account.js";
 import { campuses, readCampus } from "./campuses.js";
 import { listingTraits, priceLabel } from "./listing.js";
 import { breadcrumb, detailUrl, listState, listUrl, restoreList, searchFilters } from "./search.js";
@@ -36,13 +37,13 @@ function favorite(id, active) {
     ${active == null ? "disabled" : ""} aria-label="${active == null ? "正在查询收藏状态" : active ? "取消收藏" : "收藏商品"}">${icon("heart")}</button>`;
 }
 function isDemoAdmin(user) {
-  return !mock && user?.demo_verification && user.role === "admin";
+  return !mock && user?.role === "admin" && (user.demo_verification || user.email_registration || user.sysu_sso);
 }
 function actions(p, user) {
   if (p.moderation_reason != null)
     return `<p class="removed-note"><strong>管理员已限制展示</strong>${esc(p.moderation_reason || "如有疑问，请联系管理员。")}</p>`;
   if (isDemoAdmin(user) && p.status === "offline")
-    return '<p class="sub">演示管理员的历史商品不能重新上架。</p>';
+    return '<p class="sub">管理员的历史商品不能重新上架。</p>';
   return ["on_sale", "offline"].includes(p.status)
     ? `<div class="row">
     <a class="btn light" href="/market/edit.html?product_id=${Number(p.product_id)}">编辑</a>
@@ -161,7 +162,7 @@ function bindFilters(app, state) {
 function profile(user) {
   return `<section class="profile"><div><h1>${esc(user.nickname)}</h1>
     <span class="sub">用户编号 #${Number(user.user_id)}</span>
-    <a class="sub" href="${esc(gate("verify"))}">${verification(user)} ${user.is_verified ? "" : " · 去认证 →"}</a></div>
+    <a class="sub" href="${esc(gate("verify"))}">${verification(user)} ${canTrade(user) || isDemoAdmin(user) ? "" : " · 去认证 →"}</a></div>
     <div class="row">${mock ? "" : '<a class="btn light" href="/market/profile.html">个人资料</a><a class="btn light" href="/market/inbox.html">我的消息</a>'}
     <a class="btn light" data-trade href="${tradeLink("wallet")}">我的钱包</a>
     <button class="btn light" data-action="logout">退出登录</button></div></section>`;
@@ -245,6 +246,7 @@ async function detail({ app, user }) {
   const available = p.status === "on_sale" && p.can_purchase !== false;
   const afterLogin = (href) => esc(user ? href : gate("login", href));
   const inbox = "/market/inbox.html?product_id=" + id;
+  const consultHref = (user?.email_registration || user?.sysu_sso) && !canTrade(user) ? gate("verify", inbox) : inbox;
   const consult = p.negotiable && Number(p.price) > 0 ? "咨询与议价" : "咨询卖家";
   const report = mock || own || p.status === "offline" ? "" : `<a class="report-listing" href="${afterLogin(tradeLink("report", id))}">举报商品</a>`;
   const images = (p.image_urls || []).filter(imagePath);
@@ -270,10 +272,10 @@ async function detail({ app, user }) {
     <p class="description">${esc(description || "卖家还没有填写描述。")}</p>
     <p class="seller">校园卖家 <strong>${!mock && p.seller_nickname ? esc(p.seller_nickname) : "#" + Number(p.seller_id)}</strong>　${rating}</p>
     <div class="row product-actions">${own ? actions(p, user) : isDemoAdmin(user)
-      ? '<span class="sub">演示管理员负责仲裁，请切换普通买家账号后交易。</span>'
+      ? '<span class="sub">管理员负责仲裁，请切换普通买家账号后交易。</span>'
       : available ? `<a class="btn" data-trade="${Number(id)}" href="${tradeLink("checkout", id)}">去结算 ${icon("arrow")}</a>` : "当前无法购买"}
     ${!mock && own ? '<a class="btn light" href="/market/inbox.html">回复咨询</a>' : ""}
-    ${!mock && !own && available ? `<a class="btn light" href="${afterLogin(inbox)}">${consult}</a>` : ""}
+    ${!mock && !own && available && !isDemoAdmin(user) ? `<a class="btn light" href="${afterLogin(consultHref)}">${consult}</a>` : ""}
     ${favorite(id, user ? p.is_favorite : false)}</div>
     ${mock && !own && p.status === "on_sale" ? '<p class="sub">' + ([101, 105].includes(id) ? "联合预览使用 B 组的模拟买家，需在结算页再次确认。" : "此样例仅供浏览。模拟结算请选数据库教材或英语四级真题。") + "</p>" : ""}</div></article>
     ${recentReviews(p)}`;
@@ -305,7 +307,7 @@ async function manage(button, { user, page, toast }) {
     button.setAttribute("aria-label", active ? "收藏商品" : "取消收藏");
     return toast(active ? "已取消收藏" : "已加入收藏");
   }
-  if (action === "on_sale" && !user.is_verified) return location.assign(gate("verify"));
+  if (action === "on_sale" && !canTrade(user)) return location.assign(gate("verify"));
   await api("/api/products/" + id, { method: "PATCH", body: { status: action } });
   button.dataset.leaving = "true";
   location.reload();

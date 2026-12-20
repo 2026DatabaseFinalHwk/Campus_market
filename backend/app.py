@@ -6,7 +6,7 @@ import secrets
 from flask import Flask, jsonify, request
 from werkzeug.exceptions import HTTPException
 
-from . import db
+from . import db, email_verification, pilot, sysu_sso
 from .auth import auth_bp
 from .common import ApiError
 from .inbox import inbox_bp
@@ -27,10 +27,16 @@ def create_app(config=None):
         MAX_CONTENT_LENGTH=256 * 1024,
         UPLOAD_DIR=Path(app.instance_path) / "uploads",
         DB_NAME="campus_market", DB_USER="root", DB_PORT=3306, DB_PASSWORD="",
-        DEMO_VERIFICATION=False,
+        DEMO_VERIFICATION=False, EMAIL_REGISTRATION=False,
     )
     if config:
         app.config.update(config)
+    if "PILOT_IDS" in app.config:
+        if app.config["DEMO_VERIFICATION"]:
+            raise ValueError("课程试用不能开启演示验证码")
+        app.config["PILOT_IDS"] = pilot.validate_ids(app.config["PILOT_IDS"])
+    email_verification.init_app(app)
+    sysu_sso.init_app(app)
     app.json.ensure_ascii = False
     app.teardown_appcontext(db.close_db)
 

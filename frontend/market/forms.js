@@ -1,6 +1,8 @@
 import { esc } from "../shared/nav.js";
+import { canTrade } from "../shared/account.js";
 import {
   api,
+  back,
   mock,
   params,
   returnAfterAuth,
@@ -16,7 +18,10 @@ export { auth, verify, editor };
 function mount({ app, run }, title, content, label, submit, wide = false) {
   app.innerHTML = `<section class="panel ${wide ? "wide" : "narrow"}"><h1>${title}</h1>
     <form class="fields" method="post">${content}<output role="alert"></output><button class="btn" type="submit">${label}</button></form></section>`;
-  const form = app.querySelector("form");
+  return bindForm(app.querySelector("form"), run, submit);
+}
+
+function bindForm(form, run, submit) {
   const button = form.querySelector("[type=submit]");
   form.oninput = () => {
     form.querySelector("output").textContent = "";
@@ -43,36 +48,42 @@ function mount({ app, run }, title, content, label, submit, wide = false) {
   return form;
 }
 // 登录或核验已经成功后，重试只读取会话，不重复发起登录或消耗验证码。
-async function confirmSession(form, requireVerified) {
+async function confirmSession(form, requireVerified, onExpired) {
   form.dataset.confirming = "true";
-  const secret = form.querySelector("input[type=password],input[name=code]");
-  if (secret) secret.value = "";
+  form.querySelectorAll("input[type=password],input[name=code]").forEach((field) => {
+    field.value = "";
+  });
   form.querySelector("[type=submit]").textContent = "重新读取账号状态";
   const profile = await api("/api/me").catch((error) => {
+    if (error.status === 401 && onExpired) {
+      onExpired();
+      return null;
+    }
     if (error.status === 401 && !requireVerified) {
       // 登录响应成功但会话未建立时，让用户能重新登录。
       delete form.dataset.confirming;
-      form.querySelectorAll("input").forEach((field) => (field.disabled = false));
+      form.querySelectorAll("input, select").forEach((field) => (field.disabled = false));
       form.querySelector("[type=submit]").textContent = "登录";
       throw Error("登录会话已失效，请重新输入密码");
     }
     throw error;
   });
+  if (!profile) return;
   if (requireVerified && !profile.is_verified) throw Error("认证状态尚未更新，请稍后重试");
   returnAfterAuth(profile);
 }
 // 独立的学校官网入口，不传递任何集市参数，也不根据跳转改变登录或认证状态。
+const schoolEntry = `<a class="school-entry" href="https://cas.sysu.edu.cn/esc-sso/login" target="_blank" rel="noopener noreferrer">
+      打开中山大学统一身份认证 <span aria-hidden="true">↗</span></a>`;
+
 function schoolLink(container) {
   container.insertAdjacentHTML("beforeend", `<div class="school-access">
-    <a href="https://cas.sysu.edu.cn/esc-sso/login" target="_blank" rel="noopener noreferrer">
-      打开中山大学统一身份认证 <span aria-hidden="true">↗</span></a>
+    ${schoolEntry}
     <p>学校官网将在新标签页打开。集市账号独立登录，访问官网不会改变本站认证状态。请勿在集市输入 NetID 密码。</p>
     </div>`);
 }
 
-async function addDemoPicker(form) {
-  const options = await api("/api/auth/options").catch(() => null);
-  if (!options?.demo || !form.isConnected) return;
+function addDemoPicker(form) {
   form.insertAdjacentHTML("beforebegin", `<div class="role-picker" role="group" aria-label="填入演示用户名">
       <span>演示账号</span>
       <button type="button" data-role="buyer">买家</button>
@@ -96,54 +107,260 @@ async function addDemoPicker(form) {
   sync();
 }
 
-function auth(context, register = false, username = "") {
+async function auth(context) {
   if (context.user) return returnAfterAuth(context.user);
+  const options = mock ? {} : await api("/api/auth/options");
+  if (options.sysu_sso) return renderSso(context, options);
+  renderAuth(context, options);
+}
+
+const ssoErrors = new Map([
+  ["denied", "本次认证已取消或未获授权，请重新登录。"],
+  ["expired", "登录请求已过期，请在当前浏览器重新登录。"],
+  ["unavailable", "学校认证服务暂时无法连接，请稍后重试。"],
+  ["ineligible", "未能确认在读学生身份。请核对学校账号，如有疑问请联系集市管理员。"],
+  ["conflict", "学校身份与已有账号冲突，请联系集市管理员。"],
+  ["suspended", "集市账号已暂停使用，请联系集市管理员。"],
+  ["failed", "本次认证未完成，请重新登录。"],
+]);
+
+function renderSso({ app, run }, options) {
+  const enabled = options.sysu_sso === "enabled";
+  const target = "/api/auth/sysu/login?return_to=" + encodeURIComponent(back);
+  document.title = "登录 · 中山大学校园二手集市";
+  app.innerHTML = `<section class="panel narrow sso-access">
+    <h1>登录中大集市</h1>
+    <p class="sso-note">${enabled
+      ? "请在学校网站完成认证。首次通过在读学生核验后，集市会自动创建账号并登录。"
+      : "统一身份认证尚待学校开通。你可以先浏览商品，发布和下单需要登录。"}</p>
+    <p class="sso-error" role="alert" hidden></p>
+    ${enabled ? `<a class="btn" href="${esc(target)}">中山大学统一身份认证登录</a>` : ""}
+    <a class="${enabled ? "browse-link" : "btn"}" href="/">以访客身份浏览商品</a>
+  </section>`;
+  if (params.has("sso_error")) {
+    const warning = app.querySelector(".sso-error");
+    warning.textContent = ssoErrors.get(params.get("sso_error")) || ssoErrors.get("failed");
+    warning.hidden = false;
+  }
+  if (options.pilot !== true) return;
+
+  app.querySelector(".sso-access").insertAdjacentHTML("beforeend", `<details>
+    <summary>测试账号与管理员登录</summary>
+    <p class="role-hint" id="pilot-note">仅供集市测试使用。请勿输入学校 NetID 密码。</p>
+    <form class="fields" method="post">
+      <label>测试身份
+        <select name="username" autocomplete="username" required>
+          <option value="">请选择测试身份</option>
+          <option value="demo_buyer">测试买家 · demo_buyer</option>
+          <option value="demo_seller">测试卖家 · demo_seller</option>
+          <option value="demo_admin">管理员 · demo_admin</option>
+        </select>
+      </label>
+      <label>集市测试密码<input name="password" type="password" autocomplete="current-password" aria-describedby="pilot-note" maxlength="128" required></label>
+      <output role="alert"></output>
+      <button class="btn" type="submit">登录</button>
+    </form>
+  </details>`);
+  const form = bindForm(app.querySelector("form"), run, async (data) => {
+    if (!form.dataset.confirming) await api("/api/login", { method: "POST", body: data });
+    return confirmSession(form, false);
+  });
+  form.elements.username.onchange = () => { form.elements.password.value = ""; };
+}
+
+function emailFields(options) {
+  const domains = options.email_domains.map((domain) => "@" + domain).join(" 或 ");
+  return `
+    <label>校园邮箱
+      <input type="email" name="school_email" required maxlength="100" autocomplete="email"
+        autocapitalize="none" spellcheck="false" aria-describedby="mail-domains">
+      <small id="mail-domains">支持 ${esc(domains)}</small>
+    </label>
+    <div class="mail-code">
+      <label for="mail-code">邮箱验证码</label>
+      <div class="row">
+        <input id="mail-code" name="code" inputmode="numeric" autocomplete="one-time-code"
+          required pattern="[0-9]{6}" maxlength="6" placeholder="6 位数字" aria-describedby="mail-status">
+        <button type="button" class="btn light">发送验证码</button>
+      </div>
+      <small id="mail-status" role="status"></small>
+    </div>
+    <small class="mail-privacy">验证仅确认你可以使用该邮箱，无法核实在读学籍。</small>`;
+}
+
+// 注册和老用户补验使用不同接口。验证码只从输入框随提交发送，不保存到浏览器存储。
+function setupMail(context, form, options, path) {
+  form.classList.add("mail-fields");
+  const { school_email: email, code } = form.elements;
+  const send = form.querySelector(".mail-code button");
+  const submit = form.querySelector("[type=submit]");
+  const status = form.querySelector("#mail-status");
+  let timer;
+  const address = () => email.value.trim().toLowerCase();
+  function countdown(result) {
+    clearTimeout(timer);
+    const seconds = result.expires_in || 300;
+    const retryAt = Date.now() + 1000 * (result.retry_after || 60);
+    const expiresAt = Date.now() + 1000 * seconds;
+    const target = address();
+    status.textContent = `验证码已发送，请在 ${Math.ceil(seconds / 60)} 分钟内回到本页填写。若未收到，请检查垃圾邮件。`;
+    function update() {
+      if (!form.isConnected || form.dataset.confirming) return;
+      const left = Math.ceil((retryAt - Date.now()) / 1000);
+      if (left <= 0 && !form.hasAttribute("aria-busy")) {
+        send.disabled = false;
+        send.textContent = "重新发送";
+        timer = setTimeout(() => {
+          if (form.isConnected && !form.dataset.confirming && address() === target) {
+            status.textContent = "验证码已过期，请重新发送。";
+          }
+        }, expiresAt - Date.now());
+        return;
+      }
+      send.disabled = true;
+      send.textContent = `${Math.max(0, left)} 秒后重发`;
+      timer = setTimeout(update, 1000);
+    }
+    update();
+  }
+  email.oninput = () => {
+    email.setCustomValidity("");
+    status.textContent = "";
+    code.value = "";
+  };
+  send.onclick = async () => {
+    if (form.hasAttribute("aria-busy") || send.disabled || !email.reportValidity()) return;
+    const target = address();
+    if (!options.email_domains.includes(target.split("@")[1])) {
+      email.setCustomValidity("请使用下方列出的校园邮箱后缀");
+      email.reportValidity();
+      return;
+    }
+    let delivered;
+    await context.run(send, async () => {
+      form.setAttribute("aria-busy", "true");
+      email.readOnly = submit.disabled = true;
+      status.textContent = "";
+      send.textContent = "发送中…";
+      try {
+        const result = await api(path, { method: "POST", body: { school_email: target } });
+        if (!result?.sent) throw Error("验证码未发出，请稍后重试");
+        delivered = result;
+        code.value = "";
+        code.focus();
+      } finally {
+        email.readOnly = submit.disabled = false;
+        form.removeAttribute("aria-busy");
+        send.textContent = "发送验证码";
+      }
+    });
+    if (delivered) countdown(delivered);
+  };
+}
+
+function renderAuth(context, options, register = false, username = "") {
+  const mail = options.email_registration === true;
+  const pilot = options.pilot === true && !mail;
+  const registered = () => {
+    renderAuth(context, options, false, form.elements.username.value.trim());
+    context.toast("注册成功，请用新账号登录");
+  };
   const form = mount(
     context,
-    register ? "注册中大集市" : "登录中大集市",
+    pilot ? "中大集市试用" : register ? "注册中大集市" : "登录中大集市",
     `
     ${mock ? "<aside>本地演示，请使用虚构信息。<br>体验账号 buyer，密码 demo</aside>" : ""}
-    <label>用户名<input name="username" value="${esc(username)}" autocomplete="username" maxlength="50" required></label>
-    ${register ? '<label>昵称<input name="nickname" maxlength="50" required></label>' : ""}
-    <label>密码${register && !mock ? "（8～128 位）" : ""}<input name="password" type="password" autocomplete="${register ? "new" : "current"}-password" required></label>`,
-    register ? "注册" : "登录",
+    <label>${pilot || mail ? "集市用户名" : "用户名"}<input name="username" value="${esc(username)}" autocomplete="username" maxlength="50" required></label>
+    ${register ? '<label>昵称<input name="nickname" autocomplete="nickname" maxlength="50" required></label>' : ""}
+    <label>${pilot || mail ? "集市密码" : "密码"}${register && !mock ? "（8～128 位）" : ""}<input name="password" type="password" autocomplete="${register ? "new" : "current"}-password" ${register && mail ? 'minlength="8" maxlength="128"' : ""} required></label>
+    ${register && mail ? emailFields(options) : ""}`,
+    register ? (mail ? "验证并注册" : "注册") : "登录",
     async (data) => {
-      if (form.dataset.confirming) return confirmSession(form, false);
+      if (form.dataset.confirming) return confirmSession(form, register, register ? registered : undefined);
       data.username = data.username.trim();
       if (!data.username || (register && !data.nickname.trim())) throw Error("请填写用户名和昵称");
       if (register) {
         data.nickname = data.nickname.trim();
+        if (mail) {
+          if (/^demo_/i.test(data.username)) throw Error("demo_ 开头的用户名仅供测试，请换一个用户名");
+          data.school_email = data.school_email.trim().toLowerCase();
+          data.code = data.code.trim();
+        }
         await api("/api/register", { method: "POST", body: data });
-        auth(context, false, data.username);
-        return context.toast("注册成功，请用新账号登录");
+        return mail ? confirmSession(form, true, registered) : registered();
       }
       await api("/api/login", { method: "POST", body: data });
       return confirmSession(form, false);
     },
   );
+  if (pilot) {
+    document.title = "试用登录 · 中山大学校园二手集市";
+    form.insertAdjacentHTML("beforebegin", `<div class="school-access pilot">
+      ${schoolEntry}
+      <p>此链接会在新标签页打开学校官网。集市暂未接入统一认证，在学校登录后也不会自动登录集市。</p>
+      <a href="/">以访客身份浏览商品 →</a>
+    </div><h2 class="pilot-title">管理员与测试账号登录</h2>
+    <p class="role-hint">仅限已分配的集市账号。请勿输入学校 NetID 密码。</p>`);
+    return;
+  }
   form.insertAdjacentHTML(
     "afterend",
     `<button class="switch">${register ? "已有账号，去登录" : "没有账号？立即注册"}</button>`,
   );
-  if (!register) {
-    if (!mock) addDemoPicker(form);
+  if (mail) {
+    document.title = (register ? "注册" : "登录") + " · 中山大学校园二手集市";
+    form.parentElement.classList.add("mail-access");
+    form.insertAdjacentHTML("beforebegin", `<p class="access-intro">${register
+      ? "用校园邮箱注册后自动登录。请设置独立的集市密码，勿使用邮箱或 NetID 密码。"
+      : "使用集市用户名和密码登录。首次使用请先通过校园邮箱注册。"}</p>`);
+    form.parentElement.insertAdjacentHTML("beforeend", '<a class="browse-link" href="/">先逛逛 →</a>');
+    if (register) setupMail(context, form, options, "/api/register/email/send");
+  } else if (!register) {
+    if (options.demo) addDemoPicker(form);
     schoolLink(form.parentElement);
   }
   form.nextElementSibling.onclick = () => {
-    if (!form.hasAttribute("aria-busy")) auth(context, !register);
+    if (!form.hasAttribute("aria-busy")) renderAuth(context, options, !register, form.elements.username.value.trim());
   };
 }
 
 function verify(context) {
   renderVerification(context);
-  schoolLink(context.app.querySelector(".panel"));
+  if (!context.user.email_registration && !context.user.sysu_sso) schoolLink(context.app.querySelector(".panel"));
 }
 
 function renderVerification(context) {
-  if (context.user.is_verified) {
+  const user = context.user;
+  if ((user.email_registration || user.sysu_sso) && user.role === "admin") {
+    context.app.innerHTML = '<section class="panel narrow"><h1>管理员账号</h1><p>管理员负责审核和处理交易争议。请切换到普通账号后再交易。</p><a class="btn" href="/trade/admin.html">进入管理后台</a></section>';
+    return;
+  }
+  if (canTrade(context.user)) {
     context.app.innerHTML = `<section class="panel narrow"><h1>${verification(context.user)}</h1>
-    <p>当前账号已取得交易资格。</p><button class="btn">返回</button></section>`;
+    <p>${user.is_test_account ? "该账号仅用于模拟交易，未核验学生身份。" :
+      user.sysu_sso && user.verification_method === "sso" ? "已通过中山大学统一身份认证，确认在读学生身份。你可以发布和购买商品。" :
+      user.email_registration && user.verification_method === "email" ? "你可以发布和购买商品。该验证仅确认校园邮箱的使用权，无法核实在读学籍。" : "当前账号已取得交易资格。"}</p><button class="btn">返回</button></section>`;
     context.app.querySelector("button").onclick = () => returnAfterAuth(context.user);
+    return;
+  }
+  if (user.sysu_sso) {
+    context.app.innerHTML = `<section class="panel narrow"><h1>尚未核验学生身份</h1>
+      <p>${user.sysu_sso === "enabled" ? "请在个人中心退出当前账号，再通过中山大学统一身份认证登录。" : "统一身份认证尚待学校开通。你可以先浏览商品。"}</p>
+      <a class="btn" href="/market/profile.html">前往个人中心</a></section>`;
+    return;
+  }
+  if (user.email_registration) {
+    const form = mount(context, "验证校园邮箱", emailFields(user), "确认验证", async (data) => {
+      if (!form.dataset.confirming) {
+        data.school_email = data.school_email.trim().toLowerCase();
+        data.code = data.code.trim();
+        await api("/api/verification/email/confirm", { method: "POST", body: data });
+      }
+      return confirmSession(form, true);
+    });
+    form.parentElement.classList.add("mail-access");
+    form.insertAdjacentHTML("beforebegin", '<p class="access-intro">为当前集市账号验证校园邮箱后，就能发布和购买商品。</p>');
+    setupMail(context, form, user, "/api/verification/email/send");
     return;
   }
   if (!mock && !context.user.demo_verification) {

@@ -15,11 +15,12 @@ from .app import create_app
 from .inbox import remind_expiring
 from .trade.protection import sweep_expired
 from .db import connect
-from . import demo
+from . import demo, pilot, student_mail, sysu_sso
 
 
 def settings():
     load_dotenv(Path(__file__).with_name(".env"), interpolate=False)
+    pilot_ids = pilot.parse_ids(os.environ["CM_COURSE_PILOT"]) if "CM_COURSE_PILOT" in os.environ else None
     user = os.getenv("CM_DB_USER") or "root"
     config = {
         "DB_USER": user,
@@ -29,6 +30,10 @@ def settings():
     }
     if os.getenv("CM_SECRET_KEY"):
         config["SECRET_KEY"] = os.environ["CM_SECRET_KEY"]
+    if pilot_ids is not None:
+        config["PILOT_IDS"] = pilot_ids
+    config.update(student_mail.settings())
+    config.update(sysu_sso.settings())
     return config
 
 
@@ -44,6 +49,12 @@ def new_password(label, forbidden):
 
 
 def prepare_demo(config):
+    if config.get("SYSU_SSO"):
+        raise ValueError("统一认证不能同时使用 --demo 或 --enrich")
+    if config.get("EMAIL_REGISTRATION"):
+        raise ValueError("真实发信不能与演示模式同时启用")
+    if "PILOT_IDS" in config:
+        raise ValueError("课程试用不能同时使用 --demo 或 --enrich")
     config.update(DB_NAME=demo.DEMO, DEMO_VERIFICATION=True, SESSION_COOKIE_NAME="campus_demo")
     with connect(config, select_database=False) as db, db.cursor() as cur:
         if demo.exists(cur, demo.DEMO):
@@ -64,6 +75,12 @@ def check_database(config):
         stage = demo.schema_stage(cur)
         if stage != "READY":
             raise RuntimeError(f"{config['DB_NAME']} 当前为 {stage}，请按 database/README.md 升级至 {demo.LATEST:03}。")
+        if "PILOT_IDS" in config:
+            ids = pilot.validate_ids(config["PILOT_IDS"])
+            cur.execute("SELECT user_id, username, role FROM users WHERE user_id IN (%s,%s,%s)", tuple(ids.values()))
+            rows = cur.fetchall()
+            if len(rows) != 3 or not all(pilot.matches(ids, row) for row in rows):
+                raise RuntimeError("课程试用账号不存在或身份不匹配，请核对 CM_COURSE_PILOT")
         cur.execute("SELECT is_verified, verification_method, verified_at FROM users LIMIT 0")
         cur.execute("SELECT star_rating FROM v_seller_ratings LIMIT 0")
         cur.execute("SELECT order_id FROM v_wallet_ledger LIMIT 0")
@@ -117,8 +134,12 @@ def run():
             print(f"新增历史成交 {history['completed']} 笔，取消 {history['cancelled']} 笔。"
                   f"补全 {history['refreshed']} 件原演示商品的资料。")
         print("演示账号 demo_buyer、demo_seller、demo_admin。新注册请用 @campus.example，验证码在本窗口显示。")
+    elif config.get("SYSU_SSO"):
+        print("使用项目库。统一认证状态", config["SYSU_SSO"], "，须由 HTTPS 入口访问。")
+    elif config.get("EMAIL_REGISTRATION"):
+        print("使用项目库。已启用中大学生邮箱注册。")
     else:
-        print("使用项目库。未接入校方邮箱，演示认证仅在 --demo 模式可用。")
+        print("使用项目库。未启用真实邮件，演示认证仅在 --demo 模式可用。")
     check_database(config)
     app = create_app(config)
     server = create_server(app, host=host, port=args.port, expose_tracebacks=False)

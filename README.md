@@ -10,6 +10,8 @@ A campus second-hand marketplace for our database course project.
 
 [六人分工](#六人分工) · [学生认证](#学生认证) · [并行开发](#并行开发) · [首次建库](#首次建库) · [已有数据库](#已有数据库) · [常见问题](#常见问题) · [接口约定](#接口约定) · [协作流程](#协作流程) · [联调验收](#联调验收)
 
+**六人局域网联调**　Windows 主机装好依赖后，在项目根目录运行 `.\Start-LAN.cmd`。全组用浏览器打开同一个地址即可。数据保存在主机的演示库里。[连接、账号及手机验收步骤](backend/README.md#手机访问)
+
 ## 六人分工
 
 **A 组负责把商品发布出来，B 组负责把交易完成。** 下表按模块列出分工和验收标准。本轮由组长接手两组后端的实现和联调，前端 A、B 分别核对各自页面。其他成员按 [Issues](https://github.com/2026DatabaseFinalHwk/Campus_market/issues) 中的认领情况协作。
@@ -29,7 +31,11 @@ A campus second-hand marketplace for our database course project.
 
 ## 学生认证
 
-**课堂演示使用虚构邮箱。** 启动时加 `--demo`，注册后填写如 `lin07@campus.example`，在启动服务的终端查看验证码。内置账号已经通过演示认证。当前不会发送真实邮件，也未接入学校统一身份认证（SSO）。登录页和认证页的[中大统一认证入口](https://cas.sysu.edu.cn/esc-sso/login)仅打开学校官网，不传递本站登录信息，不回写认证状态。以下分工中的学校邮箱与在读身份核验属于后续工作。
+**云端集市计划使用[中大统一认证](deploy/SYSU.md)。** 学校批准接入并完成联调后，学生从校方网站返回时可自动创建或复用账号。待开通版本保留访客浏览和已有内测账号。统一认证模式不发邮件。
+
+**课堂演示使用虚构邮箱。** 启动时加 `--demo`，注册后填写如 `lin07@campus.example`，在启动服务的终端查看验证码。内置账号已经通过演示认证。演示库不会发送真实邮件。
+
+**校园邮箱注册**需要单独启用[发信配置](deploy/EMAIL.md)。仅接受中大 `@mail2.sysu.edu.cn` 学生邮箱。验证通过后建号并自动登录，旧账号也可登录后绑定邮箱。该流程确认邮箱使用权，不能证明实时学籍。
 
 | 用户状态 | 允许操作 | 需先完成认证的操作 |
 | --- | --- | --- |
@@ -267,10 +273,11 @@ Git 只同步项目文件。切换分支、拉取或回退提交都不会自动�
 
 | 方法与路径 | 用途与主要字段 |
 | --- | --- |
-| `GET /api/auth/options` | 登录页根据 `demo` 布尔值决定是否展示演示用户名选择器，选角色仍需密码 |
-| `POST /api/register` | 注册，提交 `username, password, nickname` |
+| `GET /api/auth/options` | `demo` 表示演示库，`pilot` 标识内测账号名单，启用邮件时另返回 `email_registration: true` 和 `email_domains` |
+| `POST /api/register/email/send` | 访客提交 `school_email`，真实邮件模式返回 `sent, retry_after, expires_in` |
+| `POST /api/register` | `username, password, nickname`。真实邮件模式还需同浏览器提交 `school_email, code`，成功创建后自动登录并返回当前用户 |
 | `POST /api/login` · `POST /api/logout` · `GET /api/me` | 登录提交 `username, password`，退出清除会话，当前用户返回 `user_id, username, nickname, role, is_verified, verification_method, verified_at`。`is_verified` 是 JSON 布尔值 |
-| `POST /api/verification/email/send` | 仅登录用户，提交 `school_email`，发送成功返回 `{"sent":true}`。不回传验证码 |
+| `POST /api/verification/email/send` | 仅登录用户，提交 `school_email`，发送成功返回 `sent: true`，真实邮件还返回重发和过期秒数。不回传验证码 |
 | `POST /api/verification/email/confirm` | 提交 `school_email, code`，验证码按字符串传递。成功返回与 `GET /api/me` 相同的对象 |
 | `GET /api/categories` | 获取分类编号和名称 |
 | `POST /api/images` | 已认证用户上传一张 JPEG，直接发送 `image/jpeg` 二进制数据，最多 5 MiB，最长边 1600 像素。成功返回 `201` 和 `image_url`，按展示顺序填入商品的 `image_urls` |
