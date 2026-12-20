@@ -1,8 +1,9 @@
 import { request } from "../shared/api.js";
+import { accountStatus, canTrade } from "../shared/account.js";
 
 export const params = new URLSearchParams(location.search);
 
-// 登录和邮箱核验只接受本项目内的页面路径，避免向外站跳转。
+// 登录和身份核验只接受本项目内的页面路径，避免向外站跳转。
 export function safeReturn(raw) {
   if (!raw || !/^\/(?!\/)/.test(raw) || /[\\\x00-\x1f]/.test(raw)) return "/";
   const url = new URL(raw, location.origin);
@@ -96,7 +97,7 @@ export function tradeLink(page, id) {
 }
 export function returnAfterAuth(user) {
   const url = new URL(back, location.origin);
-  if (!user.is_verified && needsVerification(url.pathname)) {
+  if (!canTrade(user) && needsVerification(url.pathname)) {
     location.replace(gate("verify", back));
     return;
   }
@@ -119,6 +120,9 @@ export const statusLabel = {
   sold: "已售出",
 };
 export function verification(user) {
+  if (user.sysu_sso) return accountStatus(user);
+  if (user.is_test_account) return "测试账号";
+  if (user.email_registration && user.role === "admin") return "管理员账号";
   if (!user.is_verified) return "待认证";
   if (user.demo_verification) return "已通过演示认证";
   return user.verification_method === "sso" ? "在读学生已核验" : "校园邮箱已验证";

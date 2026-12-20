@@ -1,4 +1,5 @@
 import { esc } from "../shared/nav.js";
+import { accountStatus } from "../shared/account.js";
 import { request } from "../shared/api.js";
 import { loginUrl } from "./trade-shell.js";
 import {
@@ -48,6 +49,8 @@ const page = parsePositiveInteger(params.get("page")) || 1;
 const pageSize = 10;
 const dialog = el("confirmation");
 let adminId;
+let emailRegistration = false;
+let sysuSso = false;
 let current = null;
 let busy = false;
 
@@ -105,7 +108,7 @@ function render(row, index) {
     const id = row.user_id;
     const admin = row.role === "admin";
     const badge = admin ? "管理员" : row.is_suspended ? "已停用" : "正常";
-    const detail = `${esc(row.username)} · ${row.is_verified ? "已认证" : "未认证"} · ${time} 注册`;
+    const detail = `${esc(row.username)} · ${accountStatus(row, emailRegistration, sysuSso)} · ${time} 注册`;
     const tools = link("products", { user_id: id }, "已发商品") +
       link("orders", { user_id: id }, "相关订单") +
       (admin ? "" : actionButton(row.is_suspended ? "resume" : "suspend", index));
@@ -244,6 +247,8 @@ async function init() {
     return;
   }
   adminId = me.user_id;
+  emailRegistration = me.email_registration === true;
+  sysuSso = Boolean(me.sysu_sso);
   el("account").textContent = me.nickname + " · 管理员";
   setup();
   await refresh();

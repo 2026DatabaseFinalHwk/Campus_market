@@ -1,3 +1,4 @@
+import { canTrade, withoutTradeAccess } from "../shared/account.js";
 import {
   getMe,
   getWallet,
@@ -73,6 +74,18 @@ function setView(view) {
 }
 
 function showGate() {
+  if (state.me?.sysu_sso) {
+    if (state.me.role === "admin") {
+      showFatal({
+        title: "请切换普通账号",
+        message: "管理员账号不参与交易。请使用普通账号查看个人钱包。",
+        primaryHref: "/market/profile.html",
+        primaryLabel: "前往个人中心",
+      });
+      return;
+    }
+    dom.gate.querySelector("h2").textContent = "完成在读学生认证后查看钱包";
+  }
   dom.verifyLink.href = verifyUrl();
   setView("gate");
 }
@@ -124,7 +137,7 @@ function showPageError(error) {
 
   if (isVerificationRequired(error)) {
     if (state.me) {
-      state.me = { ...state.me, is_verified: false };
+      state.me = withoutTradeAccess(state.me);
       renderTradeNav({ me: state.me, activePage: "wallet" });
     }
     showGate();
@@ -301,7 +314,7 @@ async function loadPage() {
     state.me = me;
     renderTradeNav({ me: state.me, activePage: "wallet" });
 
-    if (!state.me.is_verified) {
+    if (!canTrade(state.me)) {
       showGate();
       return;
     }
@@ -319,7 +332,7 @@ async function loadPage() {
 
     if (walletResult.status === "rejected") {
       if (isVerificationRequired(walletResult.reason)) {
-        state.me = { ...state.me, is_verified: false };
+        state.me = withoutTradeAccess(state.me);
         renderTradeNav({ me: state.me, activePage: "wallet" });
       }
       showPageError(walletResult.reason);
@@ -331,7 +344,7 @@ async function loadPage() {
     if (transactionsResult.status === "rejected") {
       const transactionError = transactionsResult.reason;
       if (isVerificationRequired(transactionError)) {
-        state.me = { ...state.me, is_verified: false };
+        state.me = withoutTradeAccess(state.me);
         renderTradeNav({ me: state.me, activePage: "wallet" });
         showGate();
         return;

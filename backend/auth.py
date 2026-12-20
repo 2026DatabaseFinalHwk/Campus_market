@@ -1,15 +1,16 @@
-"""账号、会话和课堂演示用的邮箱核验。"""
+"""账号、会话、校园邮箱注册及独立的课堂演示验证。"""
 
 import re
 import secrets
 from dataclasses import dataclass
 from threading import Lock
-from time import monotonic
+from time import monotonic, time
 
 from flask import Blueprint, current_app, session
 from pymysql.err import IntegrityError
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from . import email_verification as mail, pilot, sysu_sso
 from .common import ApiError, body, timestamp
 from .db import get_db
 
@@ -36,16 +37,26 @@ def current_user():
             (user_id,),
         )
         user = cursor.fetchone()
-    if user is None:
+    if user is None or not pilot.can_login(user):
         session.clear()
         return None
+    if user["verification_method"] == "sso":
+        issued = session.get("sysu_at")
+        if (current_app.config.get("SYSU_SSO") != "enabled" or not isinstance(issued, (int, float))
+                or not 0 <= time() - issued < sysu_sso.SESSION_SECONDS):
+            session.clear()
+            return None
     _check_suspension(user)
     del user["is_suspended"]
     if session.get("session_version") != user.pop("session_version"):
         session.clear()
         return None
     user["is_verified"] = bool(user["is_verified"])
+    if pilot.enabled():
+        user["is_test_account"] = pilot.is_trader(user)
     user["demo_verification"] = current_app.config["DEMO_VERIFICATION"]
+    user.update(mail.options())
+    user.update(sysu_sso.options())
     user["verified_at"] = timestamp(user["verified_at"])
     return user
 
@@ -59,6 +70,11 @@ def require_user():
 
 def require_verified_student():
     user = require_user()
+    if pilot.enabled():
+        if pilot.can_trade(user):
+            return user
+        if not mail.enabled() or user["role"] == "admin":
+            raise ApiError(403, "PILOT_TRADE_RESTRICTED", "请使用具备交易权限的普通账号")
     if not user["is_verified"]:
         raise ApiError(403, "STUDENT_VERIFICATION_REQUIRED", "请先完成学生认证")
     return user
@@ -103,8 +119,70 @@ def _validate_password(password):
         raise ApiError(400, "INVALID_PASSWORD", "密码需为 8 至 128 个字符，不能全为空白")
 
 
+def _open_session(row, *, sysu_login=False):
+    session.clear()
+    if sysu_login:
+        session["sysu_at"] = time()
+    session["user_id"] = row["user_id"]
+    session["session_version"] = row["session_version"]
+    session["login_id"] = secrets.token_urlsafe(16)
+    return require_user()
+
+
+def _guest_only():
+    if current_user() is not None:
+        raise ApiError(409, "ALREADY_LOGGED_IN", "请先退出当前账号，再注册新账号")
+
+
+@auth_bp.post("/register/email/send")
+def send_registration_code():
+    if not mail.enabled():
+        raise ApiError(403, "REGISTRATION_DISABLED", "未开放校园邮箱注册")
+    _guest_only()
+    return mail.send(mail.address(_fields("school_email")["school_email"]))
+
+
+def _register_verified():
+    _guest_only()
+    data = _fields("username", "nickname", "password", "school_email", "code")
+    username, nickname = _name(data["username"]), _name(data["nickname"])
+    if pilot.reserved_username(username):
+        raise ApiError(400, "INVALID_NAME", "demo_ 是测试账号保留前缀，请更换用户名")
+    _validate_password(data["password"])
+    email = mail.address(data["school_email"])
+    with get_db().cursor() as cursor:
+        # 先检查可修改的用户名，常见的重名不消耗验证码；并发由数据库唯一键裁决。
+        cursor.execute("SELECT 1 FROM users WHERE username=%s", (username,))
+        if cursor.fetchone():
+            raise ApiError(409, "USERNAME_TAKEN", "用户名已被占用，请换一个")
+        mail.consume(email, data["code"])
+        try:
+            cursor.execute(
+                """INSERT INTO users (username,nickname,password_hash,school_email,
+                                      is_verified,verification_method,verified_at)
+                   VALUES (%s,%s,%s,%s,1,'email',NOW())""",
+                (username, nickname, generate_password_hash(data["password"]), email),
+            )
+        except IntegrityError as exc:
+            if exc.args[0] != 1062:
+                raise
+            if "uk_users_school_email" in str(exc):
+                raise ApiError(409, "EMAIL_TAKEN", "该邮箱已绑定集市账号，请直接登录") from None
+            raise ApiError(409, "USERNAME_TAKEN", "用户名已被占用，请更换后重新获取验证码") from None
+        # 单条写入同时触发钱包开户。取得数据库生成的会话版本，沿用原登录逻辑。
+        cursor.execute("SELECT user_id,session_version FROM users WHERE user_id=%s", (cursor.lastrowid,))
+        row = cursor.fetchone()
+    return _open_session(row), 201
+
+
 @auth_bp.post("/register")
 def register():
+    if sysu_sso.options():
+        raise ApiError(403, "REGISTRATION_DISABLED", "请通过中大统一认证首次登录创建账号")
+    if mail.enabled():
+        return _register_verified()
+    if pilot.enabled():
+        raise ApiError(403, "REGISTRATION_DISABLED", "课程试用期间仅限已有测试账号登录")
     data = _fields("username", "nickname", "password")
     username, nickname = _name(data["username"]), _name(data["nickname"])
     password = data["password"]
@@ -128,25 +206,27 @@ def register():
 @auth_bp.post("/login")
 def login():
     data = _fields("username", "password")
+    if sysu_sso.options() and data["username"] not in {
+            "demo_" + key for key in current_app.config.get("PILOT_IDS", {})}:
+        raise ApiError(403, "SSO_REQUIRED", "请使用中大统一认证登录")
     with get_db().cursor() as cursor:
         cursor.execute(
-            "SELECT user_id, password_hash, is_suspended, session_version FROM users WHERE username = %s",
+            "SELECT user_id, username, role, password_hash, is_suspended, session_version, verification_method FROM users WHERE username = %s",
             (_name(data["username"]),),
         )
         row = cursor.fetchone()
     password = data["password"]
     if not (
         row
+        and row["verification_method"] != "sso"
         and 1 <= len(password) <= 128
         and check_password_hash(row["password_hash"], password)
     ):
         raise ApiError(401, "INVALID_LOGIN", "用户名或密码有误")
+    if not pilot.can_login(row):
+        raise ApiError(403, "PILOT_ACCESS_DENIED", "课程试用期间仅限指定账号登录")
     _check_suspension(row)
-    session.clear()
-    session["user_id"] = row["user_id"]
-    session["session_version"] = row["session_version"]
-    session["login_id"] = secrets.token_urlsafe(16)
-    return require_user()
+    return _open_session(row)
 
 
 @auth_bp.post("/logout")
@@ -157,7 +237,11 @@ def logout():
 
 @auth_bp.get("/auth/options")
 def auth_options():
-    return {"demo": bool(current_app.config["DEMO_VERIFICATION"])}
+    if sysu_sso.options():
+        return {"demo": False, "pilot": pilot.enabled(), **sysu_sso.options()}
+    if pilot.enabled():
+        return {"demo": False, "pilot": True, **mail.options()}
+    return {"demo": bool(current_app.config["DEMO_VERIFICATION"]), **mail.options()}
 
 
 @auth_bp.get("/me")
@@ -203,7 +287,10 @@ def edit_profile():
 
 @auth_bp.post("/me/password")
 def change_password():
-    user_id = require_user()["user_id"]
+    user = require_user()
+    if user["verification_method"] == "sso":
+        raise ApiError(403, "SSO_REQUIRED", "统一认证账号请通过学校管理密码")
+    user_id = user["user_id"]
     data = _fields("old_password", "new_password")
     old, new = data["old_password"], data["new_password"]
     _validate_password(new)
@@ -251,7 +338,14 @@ def _new_code():
 
 def _verification_target(*extra):
     user = require_user()
-    if current_app.config.get("DEMO_VERIFICATION") is not True:
+    if mail.enabled():
+        if user["role"] != "user" or user.get("is_test_account"):
+            raise ApiError(403, "VERIFICATION_DISABLED", "仅普通集市账号可绑定校园邮箱")
+        if user["is_verified"]:
+            raise ApiError(409, "ALREADY_VERIFIED", "账号已通过认证")
+        data = _fields("school_email", *extra)
+        return user["user_id"], mail.address(data["school_email"]), data.get("code")
+    if pilot.enabled() or current_app.config.get("DEMO_VERIFICATION") is not True:
         raise ApiError(403, "VERIFICATION_DISABLED", "当前未开放演示认证")
     if user["is_verified"]:
         raise ApiError(409, "ALREADY_VERIFIED", "当前账号已通过认证")
@@ -266,6 +360,8 @@ def _verification_target(*extra):
 @auth_bp.post("/verification/email/send")
 def send_code():
     user_id, email, _ = _verification_target()
+    if mail.enabled():
+        return mail.send(email, binding=True)
     with _lock:
         now = monotonic()
         pending = current_app.extensions.setdefault("campus_codes", {})
@@ -283,6 +379,14 @@ def send_code():
 @auth_bp.post("/verification/email/confirm")
 def confirm_code():
     user_id, email, code = _verification_target("code")
+    if mail.enabled():
+        mail.consume(email, code, binding=True)
+    else:
+        _consume_demo_code(user_id, email, code)
+    return _bind_email(user_id, email)
+
+
+def _consume_demo_code(user_id, email, code):
     with _lock:
         pending = current_app.extensions.setdefault("campus_codes", {})
         item = pending.get(user_id)
@@ -299,6 +403,9 @@ def confirm_code():
             raise ApiError(400, "INVALID_CODE", "邮箱或验证码有误")
         # 只允许一个请求使用本次验证码。由唯一索引裁决不同用户并发绑定同一邮箱。
         del pending[user_id]
+
+
+def _bind_email(user_id, email):
     try:
         with get_db().cursor() as cursor:
             cursor.execute(

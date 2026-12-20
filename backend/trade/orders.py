@@ -2,6 +2,7 @@
 
 from flask import request
 
+from .. import pilot
 from ..auth import require_new_trade, require_user
 from ..common import ApiError, body, money, page_result, pagination, positive_id, timestamp
 from ..db import get_db
@@ -19,6 +20,17 @@ def purchase():
     product_id = positive_id(data.get("product_id"), "product_id")
     price = amount(data.get("expected_price"))
     key = request_key(data.get("request_key"))
+    if pilot.restricted_market():
+        with get_db().cursor() as cur:
+            cur.execute("""SELECT u.user_id, u.username, u.role, u.is_verified, u.verification_method
+                           FROM products p JOIN users u ON u.user_id=p.seller_id
+                           WHERE p.product_id=%s""", (product_id,))
+            seller = cur.fetchone()
+        if seller is None:
+            raise ApiError(404, "PRODUCT_NOT_FOUND", "商品不存在")
+        if not pilot.can_trade(seller):
+            raise ApiError(403, "PILOT_TRADE_RESTRICTED", "该卖家目前无法参与交易")
+        pilot.require_pair(buyer["user_id"], seller["user_id"])
     if buyer["demo_verification"]:
         # 旧演示库可能仍有管理员发布的商品。阻止新交易，已提交订单的原请求可重试。
         with get_db().cursor() as cur:
@@ -210,12 +222,14 @@ def review():
 
     # 过程对这三种情形使用同一条错误，先查询以给页面准确提示。
     with get_db().cursor() as cursor:
-        cursor.execute("SELECT buyer_id, status FROM orders WHERE order_id=%s", (order_id,))
+        cursor.execute("""SELECT o.buyer_id, o.status, p.seller_id FROM orders o
+                          JOIN products p ON o.product_id=p.product_id WHERE o.order_id=%s""", (order_id,))
         order = cursor.fetchone()
     if order is None:
         raise ApiError(404, "ORDER_NOT_FOUND", "订单不存在")
     if order["buyer_id"] != user_id:
         raise ApiError(403, "FORBIDDEN", "只有买家可以评价")
+    pilot.require_pair(order["buyer_id"], order["seller_id"])
     if order["status"] != "completed":
         raise ApiError(409, "ORDER_NOT_COMPLETED", "订单完成后才能评价")
     return call("CALL sp_review_order(%s,%s,%s,%s)", (user_id, order_id, rating, content)), 201

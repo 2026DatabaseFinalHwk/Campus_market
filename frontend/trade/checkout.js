@@ -1,3 +1,4 @@
+import { canTrade, withoutTradeAccess } from "../shared/account.js";
 import {
   IS_MOCK,
   MOCK_SCENARIO,
@@ -237,7 +238,7 @@ function updateSubmitState() {
       state.productRefreshing ||
       state.productCheckFailed ||
       state.order ||
-      !state.me?.is_verified ||
+      !canTrade(state.me) ||
       product?.status !== "on_sale" ||
       !state.requestKey,
   );
@@ -257,6 +258,10 @@ function updateSubmitState() {
 }
 
 function showVerificationGate() {
+  if (state.me?.sysu_sso) {
+    dom.verificationGate.querySelector("h3").textContent = "先完成在读学生认证";
+    dom.walletGateNote.textContent = "完成在读学生认证后可查看钱包余额。";
+  }
   dom.checkoutActions.hidden = true;
   dom.successPanel.hidden = true;
   dom.verificationGate.hidden = false;
@@ -521,10 +526,10 @@ async function loadInitialData() {
   state.me = meResult.value;
   renderTradeNav({ me: state.me, activePage: "" });
 
-  if (!IS_MOCK && state.me.demo_verification && state.me.role === "admin") {
+  if (!IS_MOCK && (state.me.demo_verification || state.me.email_registration || state.me.sysu_sso) && state.me.role === "admin") {
     showFatal({
       title: "请切换买家账号",
-      message: "演示管理员负责处理交易争议。请退出后用 demo_buyer 或其他已认证的普通账号下单。",
+      message: "管理员负责处理交易争议。请切换为已认证的普通账号或测试买家后下单。",
       primaryHref: "/market/profile.html?api_mode=live",
       primaryLabel: "前往个人中心",
     });
@@ -538,7 +543,7 @@ async function loadInitialData() {
 
   renderProduct(state.product);
 
-  if (!state.me.is_verified) {
+  if (!canTrade(state.me)) {
     showVerificationGate();
     setView("checkout");
     return;
@@ -548,7 +553,7 @@ async function loadInitialData() {
     await refreshWallet();
   } catch (error) {
     if (isVerificationRequired(error)) {
-      state.me.is_verified = false;
+      state.me = withoutTradeAccess(state.me);
       renderTradeNav({ me: state.me, activePage: "" });
       showVerificationGate();
       setView("checkout");
@@ -566,7 +571,7 @@ async function handlePlaceOrder() {
   if (
     state.submitting ||
     state.order ||
-    !state.me?.is_verified ||
+    !canTrade(state.me) ||
     state.product?.status !== "on_sale" ||
     !state.requestKey
   ) {
@@ -607,7 +612,7 @@ async function handlePlaceOrder() {
     }
   } catch (error) {
     if (isVerificationRequired(error)) {
-      state.me = { ...state.me, is_verified: false };
+      state.me = withoutTradeAccess(state.me);
       renderTradeNav({ me: state.me, activePage: "" });
       showVerificationGate();
       return;
@@ -675,7 +680,7 @@ function init() {
 
   loadInitialData().catch((error) => {
     if (isVerificationRequired(error)) {
-      state.me = { ...state.me, is_verified: false };
+      state.me = withoutTradeAccess(state.me);
       renderTradeNav({ me: state.me, activePage: "" });
       showVerificationGate();
       setView("checkout");

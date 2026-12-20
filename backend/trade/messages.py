@@ -2,6 +2,7 @@
 from flask import request
 
 from . import trade_bp
+from .. import pilot
 from ..auth import require_user
 from ..common import ApiError, body, pagination, positive_id, timestamp
 from ..db import get_db
@@ -18,6 +19,7 @@ def _participant(cur, order_id, user_id, *, lock=False):
         raise ApiError(404, "ORDER_NOT_FOUND", "订单不存在")
     if user_id not in (row["buyer_id"], row["seller_id"]):
         raise ApiError(403, "FORBIDDEN", "只有本单买卖双方可以使用留言")
+    pilot.require_pair(row["buyer_id"], row["seller_id"])
     return row
 
 

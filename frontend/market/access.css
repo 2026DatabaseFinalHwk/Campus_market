@@ -37,9 +37,147 @@
   font-weight: 600;
 }
 .school-access a:hover { text-decoration: underline; }
+.school-access.pilot {
+  border-top: 0;
+  border-bottom: 1px solid var(--line);
+  padding: 0 0 18px;
+  margin-top: 14px;
+}
+.pilot .school-entry {
+  display: flex;
+  justify-content: center;
+  padding: 12px;
+  border-radius: 10px;
+  color: #fff;
+  background: var(--green);
+  font-size: 15px;
+}
+.pilot p { margin: 10px 0; }
+.pilot-title { font-size: 18px; margin: 18px 0 0; }
 .school-access p, .role-hint {
   margin: 6px 0 0;
   font-size: 13px;
   line-height: 1.65;
   color: var(--muted);
+}
+.mail-access.narrow {
+  max-width: 480px;
+}
+.mail-access .access-intro {
+  margin: 8px 0 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+.mail-access .fields {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.mail-access .fields input {
+  font-size: 16px;
+  min-height: 44px;
+}
+.mail-access .switch, .mail-access .browse-link {
+  margin-top: 8px;
+  line-height: 44px;
+  font-size: 14px;
+  color: var(--green);
+  font-weight: 600;
+}
+.mail-access .browse-link {
+  display: inline-block;
+  margin-left: 18px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.mail-access .switch:hover, .mail-access .browse-link:hover {
+  text-decoration: underline;
+}
+.mail-fields small {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.mail-code .row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  margin-top: 6px;
+}
+.mail-code .btn {
+  font-size: 14px;
+  min-width: 108px;
+  min-height: 44px;
+  padding-inline: 14px;
+}
+.mail-code #mail-status:not(:empty) {
+  display: block;
+  background: #eaf2e9;
+  color: var(--green);
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+}
+.mail-fields output {
+  overflow-wrap: anywhere;
+}
+
+.sso-access.narrow {
+  max-width: 480px;
+}
+.sso-access .sso-note {
+  margin: 10px 0 22px;
+  color: var(--muted);
+  line-height: 1.75;
+}
+.sso-access .sso-error {
+  padding: 10px 14px;
+  background: #fff2e9;
+  color: #953617;
+  border-radius: 10px;
+}
+.sso-access .btn {
+  width: 100%;
+  min-height: 46px;
+  padding-inline: 10px;
+  text-align: center;
+  white-space: normal;
+}
+.sso-access .browse-link {
+  display: block;
+  margin-top: 6px;
+  color: var(--green);
+  text-align: center;
+  line-height: 44px;
+}
+.sso-access details {
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.sso-access summary {
+  padding: 14px 0 2px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.sso-access summary:hover,
+.sso-access .browse-link:hover {
+  color: var(--green);
+  text-decoration: underline;
+}
+.sso-access .role-hint {
+  margin: 10px 0;
+  color: var(--orange);
+}
+.sso-access .fields {
+  grid-template-columns: minmax(0, 1fr);
+  margin-top: 14px;
+  gap: 14px;
+}
+.sso-access .fields select,
+.sso-access .fields input {
+  font-size: 16px;
+  min-height: 44px;
+  background: #fff;
 }

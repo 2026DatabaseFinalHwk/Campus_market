@@ -5,6 +5,7 @@ import re
 
 from flask import Blueprint, request
 
+from . import pilot
 from .auth import require_user, require_verified_student
 from .common import ApiError, body, money, positive_id, timestamp
 from .db import get_db
@@ -154,6 +155,25 @@ def _write():
         raise
 
 
+_PARTICIPANTS = """
+    s.user_id AS seller_id, s.username AS seller_login, s.role AS seller_role,
+    s.is_verified AS seller_verified, s.verification_method AS seller_method, s.is_suspended AS seller_disabled,
+    b.user_id AS buyer_id, b.username AS buyer_login, b.role AS buyer_role,
+    b.is_verified AS buyer_verified, b.verification_method AS buyer_method, b.is_suspended AS buyer_disabled
+"""
+
+
+def _check_participants(row):
+    pilot.require_pair(row["buyer_id"], row["seller_id"])
+    if pilot.restricted_market():
+        for side in ("buyer", "seller"):
+            party = {"user_id": row[side + "_id"], "username": row[side + "_login"],
+                     "role": row[side + "_role"], "is_verified": row[side + "_verified"],
+                     "verification_method": row[side + "_method"]}
+            if not pilot.can_trade(party):
+                raise ApiError(403, "STUDENT_VERIFICATION_REQUIRED", "会话双方须先取得交易资格")
+
+
 def _available(row):
     return (row["status"] == "on_sale" and row["moderation_reason"] is None
             and not row["seller_disabled"] and not row["buyer_disabled"])
@@ -172,9 +192,8 @@ def contact():
         raise ApiError(400, "INVALID_FIELDS", "只需提交商品编号")
     pid = positive_id(data["product_id"], "product_id")
     with _write() as cur:
-        cur.execute("""
-            SELECT p.seller_id,p.status,p.moderation_reason,
-                   s.is_suspended AS seller_disabled,b.is_suspended AS buyer_disabled
+        cur.execute(f"""
+            SELECT p.status,p.moderation_reason,{_PARTICIPANTS}
               FROM products p JOIN users s ON s.user_id=p.seller_id
               JOIN users b ON b.user_id=%s WHERE p.product_id=%s FOR UPDATE
         """, (uid, pid))
@@ -183,6 +202,7 @@ def contact():
             raise ApiError(404, "PRODUCT_NOT_FOUND", "商品不存在")
         if uid == product["seller_id"]:
             raise ApiError(403, "OWN_PRODUCT", "不能联系自己发布的商品")
+        _check_participants(product)
         cur.execute("SELECT thread_id FROM inquiry_threads WHERE product_id=%s AND buyer_id=%s",
                     (pid, uid))
         existing = cur.fetchone()
@@ -194,11 +214,10 @@ def contact():
 
 
 def _thread(cur, thread_id, uid, *, lock=False):
-    cur.execute("""
-        SELECT t.thread_id,t.buyer_id,p.seller_id,p.product_id,p.title,p.price,p.status,
+    cur.execute(f"""
+        SELECT t.thread_id,p.product_id,p.title,p.price,p.status,
                p.negotiable,p.moderation_reason,b.nickname AS buyer,s.nickname AS seller,
-               s.is_suspended AS seller_disabled,b.is_suspended AS buyer_disabled,
-               b.is_verified AS buyer_verified
+               {_PARTICIPANTS}
           FROM inquiry_threads t JOIN products p ON p.product_id=t.product_id
           JOIN users s ON s.user_id=p.seller_id JOIN users b ON b.user_id=t.buyer_id
          WHERE t.thread_id=%s
@@ -206,6 +225,7 @@ def _thread(cur, thread_id, uid, *, lock=False):
     row = cur.fetchone()
     if not row or uid not in (row["seller_id"], row["buyer_id"]):
         raise ApiError(404, "THREAD_NOT_FOUND", "未找到会话")
+    _check_participants(row)
     if lock:
         _must_be_available(row)
     return row
@@ -294,7 +314,7 @@ def offer_price(thread_id):
     amount = Decimal(raw)
     with _write() as cur:
         row = _thread(cur, thread_id, uid, lock=True)
-        if uid != row["buyer_id"] or not row["buyer_verified"]:
+        if uid != row["buyer_id"] or (not pilot.enabled() and not row["buyer_verified"]):
             raise ApiError(403, "FORBIDDEN", "只有本会话中已认证的买家可以报价")
         if not _negotiable(row):
             raise ApiError(409, "NOT_NEGOTIABLE", "这件商品不支持议价")
@@ -335,7 +355,7 @@ def decide(offer_id, decision):
                        WHERE offer_id=%s FOR UPDATE""", (offer_id,))
         offer = cur.fetchone()
         if (offer["status"] != "pending" or not _negotiable(row)
-                or offer["listed_price"] != row["price"] or not row["buyer_verified"]):
+                or offer["listed_price"] != row["price"] or (not pilot.enabled() and not row["buyer_verified"])):
             raise ApiError(409, "OFFER_INACTIVE", "报价已处理或失效，请刷新会话")
         status, text = {
             "accept": ("accepted", "卖家同意了报价"),
