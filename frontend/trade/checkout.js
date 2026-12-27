@@ -1,4 +1,5 @@
 import { canTrade, withoutTradeAccess } from "../shared/account.js";
+import { readCampus } from "../market/campuses.js";
 import {
   ApiError,
   IS_MOCK,
@@ -35,6 +36,11 @@ const dom = {
   fatalSecondaryLink: document.getElementById("fatal-secondary-link"),
   fatalRetry: document.getElementById("fatal-retry"),
   checkoutGrid: document.getElementById("checkout-grid"),
+  returnProduct: document.getElementById("return-product"),
+  productCondition: document.getElementById("product-condition"),
+  campus: document.getElementById("product-campus"),
+  meetup: document.getElementById("product-meetup"),
+  pilotNote: document.getElementById("pilot-note"),
   productImage: document.getElementById("product-image"),
   productImagePlaceholder: document.getElementById(
     "product-image-placeholder",
@@ -47,11 +53,16 @@ const dom = {
   productRating: document.getElementById("product-rating"),
   productId: document.getElementById("product-id"),
   checkoutPrice: document.getElementById("checkout-price"),
+  priceNote: document.getElementById("price-note"),
+  paymentTitle: document.getElementById("payment-title"),
   walletBlock: document.getElementById("wallet-block"),
   walletGateNote: document.getElementById("wallet-gate-note"),
   walletAvailable: document.getElementById("wallet-available"),
   walletFrozen: document.getElementById("wallet-frozen"),
+  walletProjection: document.getElementById("wallet-projection"),
+  walletLink: document.getElementById("wallet-link"),
   balanceWarning: document.getElementById("balance-warning"),
+  balanceShortfall: document.getElementById("balance-shortfall"),
   checkoutActions: document.getElementById("checkout-actions"),
   placeOrderButton: document.getElementById("place-order-button"),
   placeOrderLabel: document.getElementById("place-order-label"),
@@ -92,6 +103,7 @@ function setView(view) {
   dom.loadingState.hidden = view !== "loading";
   dom.fatalState.hidden = view !== "fatal";
   dom.checkoutGrid.hidden = view !== "checkout";
+  dom.returnProduct.hidden = IS_MOCK || view !== "checkout";
 }
 
 function hideFeedback() {
@@ -139,15 +151,34 @@ async function loadCheckoutProduct(id) {
   };
 }
 
+const formatCents = cents => formatAmount((cents / 100).toFixed(2));
+const isFree = product => amountToCents(product?.price) === 0;
+
+function renderPrice(product) {
+  const price = amountToCents(product.price);
+  const listed = amountToCents(product.listedPrice);
+  const negotiated = product.negotiated_price != null;
+  dom.paymentTitle.textContent = price === 0 ? "免费赠送" : negotiated ? "议定价" : "本次应付";
+  dom.checkoutPrice.textContent = formatAmount(product.price);
+  dom.priceNote.hidden = !negotiated;
+  if (negotiated) {
+    dom.priceNote.textContent = listed !== null && price !== null && listed > price
+      ? `标价 ${formatAmount(product.listedPrice)} · 已省 ${formatCents(listed - price)}`
+      : "卖家已接受报价";
+  }
+}
+
 function renderProduct(product) {
   const title = product.title || "未命名商品";
+  const { campus, description } = readCampus(product.description, product.campus);
   dom.productTitle.textContent = title;
-  dom.productDescription.textContent =
-    [product.description || "卖家暂未填写商品描述。",
-      product.meetup_location && "面交地点 · " + product.meetup_location,
-      product.item_condition && "成色 · " + product.item_condition,
-      product.negotiated_price && "卖家已同意你的报价，本次按议定价结算。商品标价 " + formatAmount(product.listedPrice)
-    ].filter(Boolean).join("  ｜  ");
+  dom.productDescription.textContent = description || "卖家暂未填写商品描述。";
+  dom.productCondition.hidden = !product.item_condition;
+  dom.productCondition.textContent = product.item_condition || "";
+  dom.campus.textContent = campus || "交易校区待确认";
+  dom.meetup.textContent = product.meetup_location || "面交地点待双方约定";
+  dom.pilotNote.hidden = !(IS_MOCK || state.me?.is_test_account || product.image_urls?.[0]?.startsWith("/market/photos/"));
+  dom.returnProduct.href = tradeUrl("/market/product.html", { product_id: productId });
   dom.productId.textContent = String(product.product_id ?? "—");
   dom.productSeller.textContent =
     product.seller_nickname || (product.seller_id !== null && product.seller_id !== undefined
@@ -169,12 +200,12 @@ function renderProduct(product) {
   dom.productStatusBadge.textContent = productStatusLabel(status);
   dom.productStatusBadge.dataset.status = status;
 
-  dom.checkoutPrice.textContent = formatAmount(product.price);
+  renderPrice(product);
 
   const imageUrls = Array.isArray(product.image_urls)
     ? product.image_urls
     : [];
-  const imageUrl = imageUrls.map(safeImageUrl).find(Boolean) ?? null;
+  const imageUrl = imageUrls.map(safeImageUrl).find(Boolean) || safeImageUrl(product.image_url);
 
   if (imageUrl) {
     dom.productImage.src = imageUrl;
@@ -190,11 +221,12 @@ function renderProduct(product) {
 }
 
 function renderWallet(wallet = state.wallet) {
+  dom.walletProjection.hidden = true;
+  dom.balanceWarning.hidden = true;
   if (!wallet) {
     const placeholder = state.walletRefreshing ? "刷新中…" : "—";
     dom.walletAvailable.textContent = placeholder;
     dom.walletFrozen.textContent = placeholder;
-    dom.balanceWarning.hidden = true;
     return;
   }
 
@@ -203,16 +235,19 @@ function renderWallet(wallet = state.wallet) {
 
   const availableCents = amountToCents(wallet.available_balance);
   const priceCents = amountToCents(state.product?.price);
-  const insufficient =
-    !state.order &&
-    !state.walletRefreshing &&
-    !state.productCheckFailed &&
-    state.product?.status === "on_sale" &&
-    availableCents !== null &&
-    priceCents !== null &&
-    availableCents < priceCents;
+  if (state.order || state.walletRefreshing || state.productCheckFailed ||
+      state.product?.status !== "on_sale" || availableCents === null || priceCents === null) return;
 
-  dom.balanceWarning.hidden = !insufficient;
+  // 按分计算预估金额。余额可能在其他页面变化，仍交由服务端核验。
+  if (availableCents < priceCents) {
+    dom.balanceShortfall.textContent = `还差 ${formatCents(priceCents - availableCents)}。`;
+    dom.walletLink.href = tradeUrl("/trade/wallet.html");
+    dom.balanceWarning.hidden = false;
+  } else {
+    dom.walletProjection.textContent = priceCents === 0 ? "领取后余额不变"
+      : `下单后预计可用 ${formatCents(availableCents - priceCents)}`;
+    dom.walletProjection.hidden = false;
+  }
 }
 
 function updateSubmitState() {
@@ -222,15 +257,17 @@ function updateSubmitState() {
   if (state.productRefreshing) {
     label = "正在核对商品信息…";
   } else if (state.submitting) {
-    label = "正在冻结款项…";
+    label = isFree(product) ? "正在提交领取申请…" : "正在冻结款项…";
   } else if (state.order) {
     label = "下单成功";
   } else if (state.productCheckFailed) {
     label = "请刷新页面核对商品";
   } else if (product && product.status !== "on_sale") {
     label = `商品${productStatusLabel(product.status)}，无法下单`;
-  } else if (product?.price) {
-    label = (product.negotiated_price ? "按议定价下单并冻结 " : "确认下单并冻结 ") + formatAmount(product.price);
+  } else if (isFree(product)) {
+    label = "确认免费领取";
+  } else if (product?.price != null) {
+    label = (product.negotiated_price != null ? "按议定价下单并冻结 " : "确认下单并冻结 ") + formatAmount(product.price);
   }
 
   dom.placeOrderLabel.textContent = label;
@@ -252,9 +289,12 @@ function updateSubmitState() {
     dom.submitHint.textContent = "正在提交，请勿关闭或刷新页面。";
   } else if (product && product.status !== "on_sale") {
     dom.submitHint.textContent = "该商品当前不可购买，请返回商品详情重新查看。";
+  } else if (isFree(product)) {
+    dom.submitHint.textContent = "仅预订商品，不扣减余额。";
+  } else if (!dom.balanceWarning.hidden) {
+    dom.submitHint.textContent = "余额不足，" + dom.balanceShortfall.textContent;
   } else {
-    dom.submitHint.textContent =
-      "点击即表示确认以当前页面价格购买，并同意先行冻结款项。";
+    dom.submitHint.textContent = "确认收货后，冻结的模拟余额才会转给卖家。";
   }
 }
 
@@ -293,12 +333,22 @@ function showOrderSuccess(order) {
   // 请求丢失后重试，存储过程会返回原订单的最新支付状态，不一定仍在冻结。
   const settled = order.payment_status === "settled";
   const refunded = order.payment_status === "refunded";
+  const free = isFree(state.product);
+  if (free) dom.successPaymentStatus.textContent = "无需支付";
   if (settled || refunded) {
     dom.successPanel.querySelector(".eyebrow").textContent = "已找到原订单";
     dom.successPanel.querySelector("h2").textContent = settled ? "交易已完成" : "订单已取消";
-    dom.successPanel.querySelector(".success-lead").textContent = settled
+    dom.successPanel.querySelector(".success-lead").textContent = free
+      ? "此次重试未创建新订单，余额不受影响。"
+      : settled
       ? "原订单已结算给卖家，本次没有重复下单。"
       : "原订单已退款，本次没有再次冻结余额。如需重新购买，请先查看商品最新状态。";
+  } else {
+    if (free) dom.successPanel.querySelector("h2").textContent = "已预订，等待卖家交付";
+    if (!dom.pilotNote.hidden) {
+      dom.successPanel.querySelector(".success-lead").textContent =
+        "请在订单详情中模拟交付和确认收货。请勿真实付款或线下面交。";
+    }
   }
   // 退款后商品可能重新上架或已再次售出，不能根据旧订单推测当前状态。
   dom.productStatusBadge.hidden = refunded;
@@ -314,6 +364,7 @@ function showOrderSuccess(order) {
   dom.successWalletLink.href = tradeUrl("/trade/wallet.html");
 
   renderSuccessWalletNote();
+  dom.successPanel.scrollIntoView?.({ block: "nearest" });
 }
 
 function renderSuccessWalletNote() {
@@ -390,6 +441,7 @@ function showOrderFeedback({ title, message, note, tone = "danger" }) {
   dom.feedbackMessage.textContent = message;
   dom.feedbackNote.textContent = note;
   dom.orderFeedback.hidden = false;
+  dom.orderFeedback.scrollIntoView?.({ block: "nearest" });
 }
 
 function showOrderError(error) {
@@ -492,7 +544,7 @@ async function refreshProductAfterConflict(error) {
           message: priceChanged
             ? `商品价格已从 ${formatAmount(previousPrice)} 调整为 ${formatAmount(freshProduct.price)}，请核对后再次确认下单。`
             : "商品信息已更新，请核对最新价格后再次确认下单。",
-          note: "再次确认会使用新的请求编号，并按最新价格冻结款项。",
+          note: isFree(freshProduct) ? "再次确认即可免费领取。" : "再次确认后将按最新价格冻结款项。",
           tone: "warning",
         });
       } else {
@@ -517,6 +569,7 @@ async function refreshProductAfterConflict(error) {
     }
   } catch {
     state.productCheckFailed = true;
+    renderWallet();
     showOrderFeedback({
       title: "无法核对最新商品信息",
       message: "暂时无法读取商品的最新价格和状态，请刷新页面后再试。",
@@ -672,6 +725,10 @@ async function handlePlaceOrder() {
 }
 
 function init() {
+  dom.productImage.addEventListener("error", () => {
+    dom.productImage.hidden = true;
+    dom.productImagePlaceholder.hidden = false;
+  });
   dom.fatalRetry.addEventListener("click", () => {
     globalThis.location.reload();
   });

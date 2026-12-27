@@ -9,7 +9,8 @@ const { auth } = await import("../frontend/market/forms.js");
 async function render(t, options) {
   const request = t.mock.method(globalThis, "fetch", async () => Response.json(options));
   const username = Object.assign(new EventTarget(), { value: "" });
-  const password = { focus: t.mock.fn() };
+  const password = Object.assign(new EventTarget(), { value: "", focus: t.mock.fn() });
+  const submit = { focus: t.mock.fn() };
   const buttons = [];
   const app = {
     classList: { add() {} },
@@ -26,13 +27,15 @@ async function render(t, options) {
   };
   const form = {
     elements: { username, password }, parentElement: app, nextElementSibling: {},
-    querySelector: () => ({}), insertAdjacentHTML: app.insertAdjacentHTML.bind(app),
+    querySelector: selector => selector === "[type=submit]" ? submit : {},
+    insertAdjacentHTML: app.insertAdjacentHTML.bind(app),
   };
   await auth({ app, user: null, run: () => assert.fail("选择身份不应提交表单") });
   const [url, init] = request.mock.calls[0].arguments;
   assert.equal(url.pathname, "/api/auth/options");
   assert.equal(init.method, "GET");
-  return { app, buttons, username, password, request };
+  assert.equal(url.searchParams.get("include"), "public_trials");
+  return { app, buttons, username, password, request, submit };
 }
 
 test("内测访客切换买卖身份只填用户名，清空并聚焦密码框，手动改名取消选中", async t => {
@@ -56,6 +59,42 @@ test("内测访客切换买卖身份只填用户名，清空并聚焦密码框�
   assert.deepEqual(selected(), []);
   assert.equal(request.mock.callCount(), 1);
 });
+
+test("公开内测只展示两位交易者，点击填入两项且不自动登录", async t => {
+  const pair = { demo_buyer: "fixture<buyer>01", demo_seller: "fixture&seller02", demo_admin: "should-never-render" };
+  const { app, buttons, username, password, request, submit } =
+    await render(t, { pilot: true, demo: false, public_trials: pair });
+  assert.doesNotMatch(app.innerHTML, /demo_admin|should-never-render|管理员|<buyer>/);
+  assert.match(app.innerHTML, /fixture&lt;buyer&gt;01/);
+  assert.match(app.innerHTML, /fixture&amp;seller02/);
+  assert.deepEqual(buttons.map(b => b.dataset.role), ["buyer", "seller"]);
+  assert.equal(password.value, "");
+  for (const b of buttons) {
+    b.onclick();
+    assert.equal(username.value, "demo_" + b.dataset.role);
+    assert.equal(password.value, pair[username.value]);
+    assert.deepEqual(buttons.filter(x => x["aria-pressed"] === "true"), [b]);
+  }
+  assert.equal(submit.focus.mock.callCount(), 2);
+  username.value = "someone";
+  username.dispatchEvent(new Event("input"));
+  assert.equal(password.value, "");
+  buttons[0].onclick();
+  password.value = "typed";
+  password.dispatchEvent(new Event("input"));
+  assert.ok(buttons.every(x => x["aria-pressed"] === "false"));
+  assert.equal(request.mock.callCount(), 1);
+});
+
+for (const flags of [{ pilot: true }, { pilot: true, email_registration: true },
+                     { pilot: true, sysu_sso: "enabled" }, { demo: true }]) {
+  test(`配置不全或非独立内测时不展示密码 ${JSON.stringify(flags)}`, async t => {
+    const pair = { demo_buyer: "fixture-buyer-01", demo_admin: "should-never-render" };
+    if (flags.sysu_sso || flags.demo || flags.email_registration) pair.demo_seller = "fixture-seller-02";
+    const { app } = await render(t, { ...flags, public_trials: pair });
+    assert.doesNotMatch(app.innerHTML, /fixture-|demo_admin|should-never-render|trial-pass/);
+  });
+}
 
 for (const options of [{}, { pilot: false, demo: false }, { email_registration: true }, { sysu_sso: "enabled" }]) {
   test(`非内测登录隐藏内测入口 ${JSON.stringify(options)}`, async t => {

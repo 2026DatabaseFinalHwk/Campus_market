@@ -1,0 +1,103 @@
+/* 结算复用交易中心的状态、按钮和表单样式，配色延续商品详情。 */
+:root {
+  --bg: #fafaf6;
+  --line: #dce4dd;
+  --brand: #176448;
+  --muted: #61736b;
+  --surface-muted: #f2f6f0;
+  --accent: #b54820;
+  --font-serif: var(--font-sans);
+  scroll-padding-top: 82px;
+}
+body { background: var(--bg); }
+.site-header, .card { background: white; }
+.card { box-shadow: var(--shadow-sm); border-radius: 20px; }
+.page-heading, .product-overview, .meetup { display: flex; align-items: center; gap: 16px; }
+.page-heading { justify-content: space-between; }
+.page-heading h1 { font-size: clamp(24px, 3vw, 32px); }
+.page-heading a { margin: 0; font-size: 14px; }
+.trade-tabs__account { white-space: normal; overflow-wrap: anywhere; }
+.checkout-grid { margin-top: 20px; }
+.product-media { width: clamp(110px, 12vw, 146px); aspect-ratio: 1; flex: none; border-radius: 14px; }
+.product-title-row { flex: 1; min-width: 0; align-items: center; gap: 6px 10px; }
+.product-title-row h2 { width: 100%; font-size: 23px; line-height: 1.4; overflow-wrap: anywhere; }
+.product-title-row .tag { margin-top: 0; padding: 1px 8px; overflow-wrap: anywhere; }
+.status-badge { position: static; padding: 2px 9px; background: var(--brand-soft); box-shadow: none; }
+#product-condition { color: var(--muted); font-size: 13px; }
+.meetup {
+  align-items: flex-start;
+  background: var(--surface-muted);
+  margin-top: 18px;
+  padding: 12px 14px;
+  gap: 8px;
+  border-radius: 12px;
+  color: var(--brand);
+  overflow-wrap: anywhere;
+}
+.meetup svg { flex: none; margin-top: 2px; }
+.meetup p { margin: 0; color: var(--ink-soft); font-size: 14px; }
+.pilot-note { margin: 10px 0 0; font-size: 13px; color: var(--warning); }
+.fact-list { margin-top: 16px; padding-top: 14px; }
+.fact dt, .wallet-stat span { font-size: 12px; }
+.more-description { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
+.more-description summary { cursor: pointer; color: var(--brand); font-size: 14px; }
+.product-description { margin-top: 8px; }
+.summary-column { grid-template-columns: minmax(0, 1fr); }
+.summary-header { align-items: center; }
+.summary-header h2 { font-size: 18px; }
+.amount-row { margin-top: 12px; align-items: center; gap: 8px 16px; }
+.checkout-price { color: var(--accent); font-size: clamp(28px, 3vw, 38px); overflow-wrap: anywhere; }
+.amount-note { padding: 0; color: var(--brand); font-size: 13px; font-weight: 600; }
+.checkout-price, .wallet-block { font-variant-numeric: tabular-nums; }
+.wallet-grid { margin: 0; }
+.wallet-stat strong { font-size: 19px; overflow-wrap: anywhere; }
+#wallet-projection {
+  margin: 12px 0 0;
+  padding-top: 8px;
+  color: var(--brand-dark);
+  font-size: 14px;
+  border-top: 1px solid var(--line);
+}
+#balance-warning { font-size: 14px; }
+.submit-strip { margin-top: 16px; }
+.submit-hint { font-size: 12px; }
+#place-order-button { font-size: 15px; min-height: 46px; }
+@media (max-width: 640px) {
+  .page-shell { padding: 14px; }
+  .trade-tabs { margin-top: 10px; }
+  .trade-tab { padding-inline: 8px; font-size: 12px; }
+  .checkout-grid { gap: 12px; margin-top: 12px; }
+  .product-body, .summary-card { padding: 15px; }
+  .product-overview { gap: 12px; }
+  .product-media { width: clamp(78px, 23vw, 104px); }
+  .product-title-row { gap: 4px 8px; }
+  .product-title-row h2 { font-size: 17px; }
+  .meetup { padding: 10px; margin-top: 12px; }
+  .fact-list { grid-template-columns: 1fr 1.4fr 1fr; margin-top: 10px; padding-top: 10px; gap: 6px; }
+  .fact:last-child { text-align: right; }
+  .more-description { margin-top: 10px; padding-top: 8px; }
+  .divider { margin: 12px 0; }
+  .wallet-block { padding: 10px; }
+  .wallet-stat strong { font-size: 17px; }
+  #checkout-actions { margin-top: 12px; }
+  .freeze-rule { margin-top: 0; }
+  .success-panel { padding: 14px; }
+}
+@media (max-width: 640px) and (min-height: 480px) {
+  html:has(#checkout-grid:not([hidden]) #checkout-actions:not([hidden])) {
+    scroll-padding-bottom: calc(122px + env(safe-area-inset-bottom));
+  }
+  body:has(#checkout-grid:not([hidden]) #checkout-actions:not([hidden])) {
+    padding-bottom: calc(122px + env(safe-area-inset-bottom));
+  }
+  .submit-strip {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 15;
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+    background: #fff;
+    border-top: 1px solid var(--line);
+    box-shadow: 0 -6px 18px #1429200a;
+  }
+  .submit-hint { margin-top: 5px; }
+}

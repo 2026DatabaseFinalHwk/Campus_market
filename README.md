@@ -262,7 +262,7 @@ Git 只同步项目文件。切换分支、拉取或回退提交都不会自动�
 ### 请求、响应与权限
 
 - 前后端采用同源访问。统一前缀 `/api`，查询参数写在 URL。除图片上传外，POST、PATCH 的请求体使用 `Content-Type: application/json`。响应使用 UTF-8 JSON，字段名使用小写下划线。
-- 登录后使用 Flask 会话 Cookie。后端从会话取得当前用户编号，查询其权限。注册只能创建普通账号。买家、卖家和操作人身份不能由客户端指定。管理员充值时的 `user_id` 表示收款用户。响应不返回密码或密码哈希。
+- 登录后使用 Flask 会话 Cookie。后端从会话取得当前用户编号，查询其权限。注册只能创建普通账号。买家、卖家和操作人身份不能由客户端指定。管理员充值时的 `user_id` 表示收款用户。用户资料和登录响应不返回密码或密码哈希。
 - 资源编号为正整数，路径中的 `{id}` 替换为实际编号。金额单位为元，传两位小数字符串，如 `"30.00"`。后端用 `Decimal` 对接 MySQL `DECIMAL`。时间统一用带时区的 ISO 8601 格式，如 `2026-12-14T15:00:00+08:00`。SQL 空值对应 JSON `null`。
 - 列表查询使用 `page` 和 `page_size`，默认从第 1 页开始，每页 20 条，最多 100 条。返回 `items`、`total`、`page`、`page_size`。无结果时返回空数组及总数 0。
 - 成功直接返回 JSON 对象。注册、上传图片、发布商品、发送留言和首次评价成功返回 `201`。其他成功操作返回 `200`，包括充值、下单以及相同请求的成功重试。失败统一返回 `code` 和 `message`。参数错误 `400`、未登录 `401`、无权限 `403`、资源不存在 `404`、余额不足、重复评价或同一请求标识携带不同参数 `409`、服务异常 `500`。不要把 SQL、调用栈或连接配置返回给前端。
@@ -277,6 +277,7 @@ Git 只同步项目文件。切换分支、拉取或回退提交都不会自动�
 
 | 方法与路径 | 用途与主要字段 |
 | --- | --- |
+| `GET /api/auth/options?include=public_trials` | 仅[明确开启公开体验](deploy/COURSE.md)的独立课程内测站附加 `public_trials`，内含两个共享测试账号的公开口令。禁止缓存，禁止用于个人账号 |
 | `GET /api/auth/options` | `demo` 表示演示库，`pilot` 标识内测账号名单，启用邮件时另返回 `email_registration: true` 和 `email_domains` |
 | `POST /api/register/email/send` | 访客提交 `school_email`，真实邮件模式返回 `sent, retry_after, expires_in` |
 | `POST /api/register` | `username, password, nickname`。真实邮件模式还需同浏览器提交 `school_email, code`，成功创建后自动登录并返回当前用户 |

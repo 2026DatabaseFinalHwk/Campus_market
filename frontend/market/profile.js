@@ -54,7 +54,8 @@ function renderIdentity() {
   $("display-name").textContent = user.nickname;
   $("uid").textContent = "@" + user.username + " · 用户编号 " + user.user_id;
   const schoolLogin = user.verification_method === "sso";
-  password.closest("details").hidden = schoolLogin;
+  password.closest("details").hidden = schoolLogin || !!user.shared_trial;
+  $("trial-note").hidden = !user.shared_trial;
   $("sso-note").hidden = !schoolLogin;
   $("logout").textContent = schoolLogin ? "退出集市" : "退出登录";
   const admin = user.role === "admin";
@@ -162,7 +163,7 @@ $("remove").onclick = () => {
 password.oninput = () => message("password-note", "");
 password.onsubmit = (event) => {
   event.preventDefault();
-  if (!user || user.verification_method === "sso") return;
+  if (!user || user.shared_trial || user.verification_method === "sso") return;
   const { old_password, new_password, confirm } = Object.fromEntries(new FormData(password));
   if (new_password !== confirm) return message("password-note", "两次输入的新密码不一致");
   submit("password-note", async () => {

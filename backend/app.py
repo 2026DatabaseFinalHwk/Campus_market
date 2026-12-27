@@ -37,6 +37,7 @@ def create_app(config=None):
         app.config["PILOT_IDS"] = pilot.validate_ids(app.config["PILOT_IDS"])
     email_verification.init_app(app)
     sysu_sso.init_app(app)
+    pilot.init_public_trials(app)
     app.json.ensure_ascii = False
     app.teardown_appcontext(db.close_db)
 
