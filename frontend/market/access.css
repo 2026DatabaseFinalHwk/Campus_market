@@ -45,6 +45,48 @@
 }
 .pilot p { margin: 10px 0; }
 .pilot-title { font-size: 18px; margin: 18px 0 0; }
+.pilot-access.narrow {
+  max-width: 480px;
+  margin-block: 12px;
+}
+.pilot-access .pilot {
+  margin-top: 8px;
+  padding-bottom: 12px;
+}
+.pilot-access .role-hint {
+  margin: 3px 0 0;
+}
+.pilot-picker {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+.pilot-picker button {
+  display: grid;
+  grid-template-columns: 18px auto;
+  align-items: center;
+  justify-content: center;
+  gap: 2px 6px;
+  background: #f2f7f1;
+  padding: 10px 4px;
+  border-radius: 12px;
+}
+.pilot-picker svg { width: 18px; }
+.pilot-picker small {
+  grid-column: 1 / -1;
+  font-size: 13px;
+  font-weight: 500;
+}
+.pilot-access .fields {
+  gap: 14px;
+  margin-top: 16px;
+}
+.pilot-access .fields input {
+  min-height: 44px;
+  font-size: 16px;
+}
+.pilot-access .fields input::placeholder { font-size: 13px; }
 .school-access p, .role-hint {
   margin: 6px 0 0;
   font-size: 13px;

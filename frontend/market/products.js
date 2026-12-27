@@ -18,9 +18,9 @@ import {
 } from "./service.js";
 export { categories, catalog, detail, manage };
 
-function photo(product, src, eager = false) {
+function photo(product, src, eager = false, alt = product.title) {
   const fallback = "/market/assets/" + (mock && product.art ? product.art : "empty") + ".svg";
-  return `<img loading="${eager ? "eager" : "lazy"}" decoding="async" src="${esc(imagePath(src) || fallback)}" alt="${esc(product.title)}" referrerpolicy="no-referrer" data-fallback="${esc(fallback)}">`;
+  return `<img loading="${eager ? "eager" : "lazy"}" decoding="async" src="${esc(imagePath(src) || fallback)}" alt="${esc(alt)}" referrerpolicy="no-referrer" data-fallback="${esc(fallback)}">`;
 }
 document.addEventListener(
   "error",
@@ -57,10 +57,12 @@ function card(p, state, user, eager = false) {
   const id = productId(p.product_id);
   const mine = state.source === "mine";
   const { campus } = readCampus(p.description, p.campus);
+  const cover = p.image_url || p.image_urls?.[0];
+  const sample = typeof cover === "string" && cover.startsWith("/market/photos/") && p.title.startsWith("【样例】");
   return `<article class="card" data-item="${id}">
     <a href="${esc(detailUrl(id, state))}">
-      <div class="cover">${photo(p, p.image_url || p.image_urls?.[0], eager)}</div>
-      <div class="caption"><div class="card-title"><h3>${esc(p.title)}</h3>
+      <div class="cover">${photo(p, cover, eager, "")}${sample ? '<span class="sample-label">样例</span>' : ""}</div>
+      <div class="caption"><div class="card-title"><h3>${esc(sample ? p.title.slice("【样例】".length) : p.title)}</h3>
       ${campus ? `<span class="campus">${icon("pin")}${campus}</span>` : ""}</div>
       <div class="row">${priceLabel(p.price)}${p.listing_tag ? `<small class="tag">${esc(p.listing_tag)}</small>` : ""}
       ${mine || p.status !== "on_sale" ? `<small>${esc(statusLabel[p.status])}</small>` : ""}</div>
@@ -109,8 +111,10 @@ async function categories() {
   const data = await api("/api/categories");
   return Array.isArray(data) ? data : data.items;
 }
-function hero(q, category) {
-  return `<section class="hero"><h1>中山大学校园二手集市</h1>
+function hero(state) {
+  const { q, category_id: category } = state;
+  const compact = Object.keys(searchFilters(state)).length > 0;
+  return `<section class="hero${compact ? " compact" : ""}"><h1>中山大学校园二手集市</h1>
     <p>广州、深圳、珠海，三校区五校园共享闲置。</p>
     <form id="market-search" class="search" action="/" role="search">${icon("search")}
       ${category ? `<input type="hidden" name="category_id" value="${esc(category)}">` : ""}
@@ -242,7 +246,7 @@ async function catalog({ page, app, user }) {
     : page === "mine"
       ? "你还没有发布过商品。"
       : "还没有收藏，点击商品右上角的爱心就能保存。";
-  app.innerHTML = `${home ? hero(q, category_id) : page === "mine" ? profile(user) : ""}
+  app.innerHTML = `${home ? hero(state) : page === "mine" ? profile(user) : ""}
     <div class="heading"><h2 id="results" tabindex="-1">${title}</h2>${result ? `<span>共 ${Number(total)} 件</span>` : ""}
     ${q ? `<a class="reset-search" href="${resetKeyword}">清除关键词 ×</a>` : ""}
     ${home ? `<nav class="filters" aria-label="商品分类">${filters}</nav>` : ""}</div>
@@ -309,7 +313,7 @@ async function detail({ app, user }) {
   document.title = p.title + " · 中山大学校园二手集市";
   app.innerHTML = `<a class="crumb" href="${esc(back.href)}">← ${back.text}</a>
     <article class="panel product"><div><div class="cover">${photo(p, images[0], true)}</div>
-    ${images[0]?.startsWith("/market/photos/") ? '<p class="sub">演示商品使用同类物品实拍图，型号与成色以面交为准。</p>' : ""}
+    ${images[0]?.startsWith("/market/photos/") ? '<p class="sub">同类物品实拍图，仅供课程演示。请勿真实付款或线下面交。</p>' : ""}
     ${images.length > 1 ? `<div class="thumbs">${images.map((src, i) => `<button aria-label="第 ${i + 1} 张图片">${photo(p, src)}</button>`).join("")}</div>` : ""}</div>
     <div><div class="row"><small class="tag">${esc(statusLabel[p.status])}</small>商品 #${Number(id)}${report}</div>
     <h1>${esc(p.title)}</h1>

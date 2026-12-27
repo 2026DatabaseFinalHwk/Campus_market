@@ -29,6 +29,19 @@ test("推荐卡片保留收藏与同类链接，不继承收藏页和旧页码",
   assert.ok(html.includes('loading="lazy"'));
 });
 
+test("课程样例在卡片上独立标注，详情保留原名和交易提醒，普通商品不变", async (t) => {
+  const sample = { ...item, title: "【样例】二手教材", image_urls: ["/market/photos/textbook.jpg"] };
+  const html = await render(t, { ...sample, related: [
+    { ...sample, product_id: 8 },
+    { ...item, product_id: 9, title: "【样例】习题集", image_url: "/uploads/book.jpg" },
+  ] });
+  assert.match(html, /<h1>【样例】二手教材<\/h1>/);
+  assert.match(html, /请勿真实付款或线下面交/);
+  assert.equal(html.match(/class="sample-label">样例/g)?.length, 1);
+  assert.match(html, /<h3>二手教材<\/h3>/);
+  assert.match(html, /<h3>【样例】习题集<\/h3>/);
+});
+
 test("旧商品未填校区时仍展示推荐，无同校区优先提示", async (t) => {
   const html = await render(t, { ...item, campus: null, related: [{ ...item, product_id: 6 }] });
   assert.ok(html.includes("同类在售"));
