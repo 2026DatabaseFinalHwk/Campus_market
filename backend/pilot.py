@@ -4,6 +4,9 @@ import json
 import unicodedata
 
 from flask import current_app
+from werkzeug.security import check_password_hash
+
+from .db import connect, get_db
 
 from .common import ApiError
 
@@ -67,6 +70,55 @@ def can_login(row):
 def is_trader(row):
     """仅用于识别名单内的两个测试交易账号，不能用来给普通用户打测试标记。"""
     return enabled() and row["role"] == "user" and matches(current_app.config["PILOT_IDS"], row)
+
+
+_TRADERS = ("buyer", "seller")
+
+
+def _trial_rows(db, ids):
+    with db.cursor() as cur:
+        cur.execute("""SELECT user_id, username, role, password_hash FROM users
+                       WHERE user_id IN (%s,%s) AND is_suspended=0 AND role='user'
+                         AND is_verified=0 AND verification_method IS NULL AND school_email IS NULL""",
+                    (ids["buyer"], ids["seller"]))
+        rows = {r["user_id"]: r for r in cur.fetchall()}
+    return {role: rows[ids[role]]["password_hash"] for role in _TRADERS
+            if ids[role] in rows and rows[ids[role]]["username"] == "demo_" + role
+            and rows[ids[role]]["role"] == "user"}
+
+
+def init_public_trials(app):
+    """只校验站点明确指定公开的两组内测信息，不从库中导出凭据。"""
+    cfg = app.config
+    values = cfg.pop("PUBLIC_PILOT_PASSWORDS", None)
+    if (not values or "PILOT_IDS" not in cfg or cfg.get("EMAIL_REGISTRATION")
+            or cfg.get("SYSU_SSO") or cfg.get("DEMO_VERIFICATION")):
+        return
+    if not isinstance(values, dict) or set(values) != set(_TRADERS):
+        return
+    if not all(isinstance(p, str) and 12 <= len(p) <= 128 and p.isprintable() and p.strip()
+               and p not in (cfg.get("DB_PASSWORD"), cfg.get("SECRET_KEY")) for p in values.values()):
+        return
+    if values["buyer"] == values["seller"]:
+        return
+    with connect(cfg) as db:
+        hashes = _trial_rows(db, cfg["PILOT_IDS"])
+    if len(hashes) == 2 and all(check_password_hash(hashes[k], values[k]) for k in _TRADERS):
+        app.extensions["public_trials"] = (dict(values), hashes)
+    else:
+        app.logger.warning("共享内测账号校验未通过，已关闭快捷填写。")
+
+
+def public_trials():
+    """每次打开登录页复核身份和当前密码版本，改密或停用后停止展示。"""
+    cfg = current_app.config
+    pair = current_app.extensions.get("public_trials")
+    if not pair or not enabled() or cfg.get("EMAIL_REGISTRATION") or cfg.get("SYSU_SSO"):
+        return {}
+    values, hashes = pair
+    if _trial_rows(get_db(), cfg["PILOT_IDS"]) != hashes:
+        return {}
+    return {"public_trials": {"demo_" + role: values[role] for role in _TRADERS}}
 
 
 def can_trade(row):

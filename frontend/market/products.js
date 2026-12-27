@@ -151,12 +151,13 @@ async function catalog({ page, app, user, toast }) {
   const { q, category_id, page: number } = state;
   const invalidPrice = reversedPrices(state);
   const paths = { index: "/api/products", mine: "/api/me/products", favorites: "/api/favorites" };
-  const [groups, result, discovery] = await Promise.all([
+  const [groups, result, discovery, comparison] = await Promise.all([
     home ? categories() : [],
     invalidPrice ? null : api(paths[page], {
       query: { page: number, page_size: 12, ...(!mock && { view: "card" }), ...searchFilters(state) },
     }),
     home ? import("./discovery.js") : null,
+    home && !mock ? import("./compare.js") : null,
   ]);
   const { items, total, page_size } = result || { items: [] };
   if (result && !items.length && number > 1 && Number.isInteger(page_size) && page_size > 0 && total >= 0) {
@@ -202,6 +203,7 @@ async function catalog({ page, app, user, toast }) {
     }
     ${result ? pager(state, total, page_size) : ""}`;
   if (home) discovery.bindFilters(app, state, groups, user, toast);
+  comparison?.bindCompare(app, state, toast);
   restoreList(app);
   if (home && user) loadFavorites(app);
 }

@@ -23,6 +23,74 @@
   justify-self: center;
   padding-block: 12px;
 }
+.listing-progress,
+.listing-pricing [role="group"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--green);
+}
+.listing-progress {
+  grid-column: 1 / -1;
+  padding: 8px 14px;
+  border-radius: 14px;
+  background: #eef6ef;
+  gap: 6px 16px;
+}
+.listing-progress progress {
+  accent-color: var(--green);
+  height: 9px;
+  flex: 1 1 64px;
+  min-width: 0;
+  max-width: 190px;
+}
+.listing-progress button {
+  min-height: 38px;
+}
+.listing-progress .jump-preview {
+  margin-left: auto;
+  background: #fff;
+  padding: 0 14px;
+  border-radius: 20px;
+  border: 1px solid var(--line);
+}
+.listing-progress button:hover {
+  text-decoration: underline;
+}
+.listing-pricing {
+  margin-top: -5px;
+}
+.listing-pricing button {
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  font-size: 13px;
+  padding: 6px 12px;
+  min-height: 36px;
+}
+.listing-pricing button.chosen,
+.listing-pricing button:enabled:hover {
+  background: #eaf4e8;
+  border-color: #80ad91;
+}
+#price-tip {
+  display: block;
+  margin-top: 6px;
+  color: #4a6458;
+  font-size: 13px;
+}
+.preview-card .card-title h3 {
+  display: -webkit-box;
+  min-width: 0;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.preview-card .caption .row {
+  flex-wrap: wrap;
+}
 .pair {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
@@ -118,6 +186,7 @@
 }
 .preview-mark {
   position: absolute;
+  max-width: calc(100% - 24px);
   top: 12px;
   left: 12px;
   border-radius: 16px;
@@ -278,6 +347,32 @@
   }
 }
 @media (max-width: 600px) {
+  .listing-progress {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 9px 12px;
+    gap: 0 8px;
+    font-size: 13px;
+  }
+  .listing-progress progress {
+    width: 100%;
+  }
+  .listing-progress .next-field {
+    justify-self: start;
+  }
+  .listing-progress .jump-preview {
+    grid-column: 2;
+    margin-top: 6px;
+  }
+  .listing-pricing [role="group"] {
+    gap: 5px;
+  }
+  .listing-pricing button {
+    flex: 1;
+    padding: 6px 2px;
+    white-space: nowrap;
+    min-height: 40px;
+  }
   .wide {
     padding: 18px;
     margin: 0 auto;

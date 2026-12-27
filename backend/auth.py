@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from threading import Lock
 from time import monotonic, time
 
-from flask import Blueprint, current_app, session
+from flask import Blueprint, current_app, request, session
 from pymysql.err import IntegrityError
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -54,6 +54,8 @@ def current_user():
     user["is_verified"] = bool(user["is_verified"])
     if pilot.enabled():
         user["is_test_account"] = pilot.is_trader(user)
+        if user["is_test_account"] and "public_trials" in current_app.extensions:
+            user["shared_trial"] = True
     user["demo_verification"] = current_app.config["DEMO_VERIFICATION"]
     user.update(mail.options())
     user.update(sysu_sso.options())
@@ -240,7 +242,8 @@ def auth_options():
     if sysu_sso.options():
         return {"demo": False, "pilot": pilot.enabled(), **sysu_sso.options()}
     if pilot.enabled():
-        return {"demo": False, "pilot": True, **mail.options()}
+        trials = pilot.public_trials() if request.args.get("include") == "public_trials" else {}
+        return {"demo": False, "pilot": True, **mail.options(), **trials}
     return {"demo": bool(current_app.config["DEMO_VERIFICATION"]), **mail.options()}
 
 
@@ -288,6 +291,8 @@ def edit_profile():
 @auth_bp.post("/me/password")
 def change_password():
     user = require_user()
+    if user.get("shared_trial"):
+        raise ApiError(403, "SHARED_TRIAL", "共享内测账号不能自行修改密码")
     if user["verification_method"] == "sso":
         raise ApiError(403, "SSO_REQUIRED", "统一认证账号请通过学校管理密码")
     user_id = user["user_id"]

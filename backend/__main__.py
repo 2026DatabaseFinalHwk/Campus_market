@@ -32,6 +32,11 @@ def settings():
         config["SECRET_KEY"] = os.environ["CM_SECRET_KEY"]
     if pilot_ids is not None:
         config["PILOT_IDS"] = pilot_ids
+        # 只从明确用于公开展示的独立配置读取，数据库与其他账号凭据不能作为默认值。
+        config["PUBLIC_PILOT_PASSWORDS"] = {
+            role: os.getenv("CM_PUBLIC_PILOT_" + role.upper())
+            for role in ("buyer", "seller")
+        }
     config.update(student_mail.settings())
     config.update(sysu_sso.settings())
     return config

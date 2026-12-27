@@ -6,6 +6,7 @@
     <title>确认结算 · 中大集市</title>
     <link rel="icon" href="/market/assets/logo.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./trade.css" />
+    <link rel="stylesheet" href="./checkout.css" />
     <script type="module" src="./checkout.js"></script>
   </head>
   <body>
@@ -33,11 +34,8 @@
       ></section>
 
       <div class="page-heading">
-        <p class="eyebrow">交易流程 · 第一步</p>
         <h1>确认结算</h1>
-        <p class="page-lead">
-          核对商品与金额，确认后系统会冻结相应余额，等待线下交付。
-        </p>
+        <a class="text-link" id="return-product" hidden>返回商品详情</a>
       </div>
 
       <nav
@@ -84,21 +82,26 @@
 
       <div id="checkout-grid" class="checkout-grid" hidden>
         <article class="card product-card" aria-labelledby="product-title">
-          <div class="product-media">
-            <img id="product-image" alt="" hidden />
-            <div id="product-image-placeholder" class="product-media__placeholder">
-              <span class="placeholder-mark" aria-hidden="true">CM</span>
-              <span>暂无商品图片</span>
-            </div>
-            <span id="product-status-badge" class="status-badge"></span>
-          </div>
-
           <div class="product-body">
-            <div class="product-title-row">
-              <h2 id="product-title"></h2>
-              <span id="product-tag" class="tag" hidden></span>
+            <div class="product-overview">
+              <div class="product-media">
+                <img id="product-image" alt="" referrerpolicy="no-referrer" hidden />
+                <div id="product-image-placeholder" class="product-media__placeholder">暂无图片</div>
+              </div>
+              <div class="product-title-row">
+                <span id="product-status-badge" class="status-badge"></span>
+                <span id="product-condition" hidden></span>
+                <h2 id="product-title"></h2>
+                <span id="product-tag" class="tag" hidden></span>
+              </div>
             </div>
-            <p id="product-description" class="product-description"></p>
+            <div class="meetup">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/>
+              </svg>
+              <div><strong id="product-campus"></strong><p id="product-meetup"></p></div>
+            </div>
+            <p class="pilot-note" id="pilot-note" hidden>课程模拟交易，请勿真实付款或线下面交。</p>
 
             <dl class="fact-list">
               <div class="fact">
@@ -115,38 +118,28 @@
               </div>
             </dl>
 
-            <div class="delivery-note">
-              <span class="delivery-note__label">交付约定</span>
-              <p>双方自行约定面交。交付时卖家应立即标记已交付，买家核实后确认收货。</p>
-            </div>
+            <details class="more-description">
+              <summary>查看商品描述</summary>
+              <p id="product-description" class="product-description"></p>
+            </details>
           </div>
         </article>
 
         <aside class="summary-column" aria-label="付款摘要">
           <section class="card summary-card">
             <div class="summary-header">
-              <div>
-                <p class="eyebrow">付款摘要</p>
-                <h2>本次应付</h2>
-              </div>
+              <h2 id="payment-title">本次应付</h2>
               <span class="summary-tag">模拟余额</span>
             </div>
 
             <div class="amount-row">
-              <div>
-                <span class="amount-label">商品价格</span>
-                <p id="checkout-price" class="checkout-price"></p>
-              </div>
-              <span class="amount-note">以下单时确认价为准</span>
+              <p id="checkout-price" class="checkout-price"></p>
+              <span id="price-note" class="amount-note" hidden></span>
             </div>
 
             <div class="divider"></div>
 
             <div id="wallet-block" class="wallet-block">
-              <div class="wallet-head">
-                <span>我的钱包</span>
-                <span class="wallet-caption">可用 / 冻结</span>
-              </div>
               <div class="wallet-grid">
                 <div class="wallet-stat">
                   <span>可用余额</span>
@@ -157,6 +150,7 @@
                   <strong id="wallet-frozen">—</strong>
                 </div>
               </div>
+              <p id="wallet-projection" hidden></p>
             </div>
 
             <p id="wallet-gate-note" class="wallet-gate-note" hidden>
@@ -169,24 +163,23 @@
               hidden
             >
               <strong>可用余额不足</strong>
-              <span>当前可用余额低于商品价格，提交后以服务端校验结果为准。</span>
+              <span id="balance-shortfall"></span>
+              <a id="wallet-link" href="./wallet.html">查看钱包</a>
             </div>
 
-            <p class="freeze-rule">
-              下单后先冻结金额。卖家申报交付前可取消，申报后如有异议请申请管理员介入。
-            </p>
-
             <div id="checkout-actions">
-              <button
-                id="place-order-button"
-                class="button button--primary button--block"
-                type="button"
-              >
-                <span id="place-order-label">确认下单并冻结款项</span>
-              </button>
-              <p id="submit-hint" class="submit-hint">
-                点击即表示确认以当前页面价格购买，并同意先行冻结款项。
-              </p>
+              <p class="freeze-rule">卖家标记交付前可取消订单。交付后如有异议，可在订单详情申请管理员介入。</p>
+              <div class="submit-strip">
+                <button
+                  id="place-order-button"
+                  class="button button--primary button--block"
+                  type="button"
+                  aria-describedby="submit-hint"
+                >
+                  <span id="place-order-label">确认下单并冻结款项</span>
+                </button>
+                <p id="submit-hint" class="submit-hint"></p>
+              </div>
 
               <div
                 id="order-feedback"
@@ -267,33 +260,6 @@
             </div>
           </section>
 
-          <section class="card flow-card" aria-labelledby="flow-title">
-            <p class="eyebrow">资金怎么走</p>
-            <h2 id="flow-title">下单后会发生什么</h2>
-            <ol class="flow-list">
-              <li>
-                <span aria-hidden="true">1</span>
-                <div>
-                  <strong>下单冻结</strong>
-                  <p>余额从可用转为冻结，商品标记为已预订。</p>
-                </div>
-              </li>
-              <li>
-                <span aria-hidden="true">2</span>
-                <div>
-                  <strong>线下交付</strong>
-                  <p>与卖家约定地点验货，完成交接。</p>
-                </div>
-              </li>
-              <li>
-                <span aria-hidden="true">3</span>
-                <div>
-                  <strong>确认收货</strong>
-                  <p>买家确认后款项结算给卖家。申报交付后若确认超时，由管理员处理。</p>
-                </div>
-              </li>
-            </ol>
-          </section>
         </aside>
       </div>
     </main>

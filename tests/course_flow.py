@@ -3,6 +3,7 @@
 from decimal import Decimal
 from secrets import token_hex
 
+from backend.app import create_app
 from backend.pilot import validate_ids
 
 
@@ -44,6 +45,25 @@ def verify(app, ids, passwords):
 
     guest = app.test_client()
     expect(api(guest, "/auth/options"), {"pilot": True, "demo": False}, "内测模式")
+    trial_url = "/auth/options?include=public_trials"
+    expect("public_trials" in api(guest, trial_url), False, "默认不展示口令")
+    traders = {k: passwords[k] for k in ("buyer", "seller")}
+    for invalid in ({"buyer": traders["buyer"]}, dict(traders, seller=token_hex(16)), passwords):
+        disabled = create_app(dict(cfg, PUBLIC_PILOT_PASSWORDS=invalid)).test_client()
+        expect("public_trials" in api(disabled, trial_url), False, "配置不完整、不匹配或夹带其他角色时不展示")
+    shared = create_app(dict(cfg, PUBLIC_PILOT_PASSWORDS=traders)).test_client()
+    expect("public_trials" in api(shared, "/auth/options"), False, "普通配置查询不含口令")
+    response = api(shared, trial_url)
+    expect(response.get("public_trials") == {"demo_" + k: v for k, v in traders.items()},
+           True, "只有买卖双方可展示")
+    for key in traders:
+        profile = api(shared, "/login", {"username": "demo_" + key, "password": passwords[key]})
+        expect(profile.get("shared_trial"), True, "共享交易体验")
+        api(shared, "/me/password", {"old_password": passwords[key], "new_password": token_hex(12)},
+            403, "SHARED_TRIAL")
+        api(shared, "/logout", {})
+    admin_profile = api(shared, "/login", {"username": "demo_admin", "password": passwords["admin"]})
+    expect("shared_trial" in admin_profile, False, "管理身份保持私有")
     catalog = api(guest, "/products?q=【样例】&sort=price_desc")
     expect(catalog["total"], 107, "初始样例数量")
     item = next(p for p in catalog["items"] if p["seller_id"] == ids["seller"] and Decimal(p["price"]) > 0)

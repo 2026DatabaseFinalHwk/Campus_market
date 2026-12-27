@@ -73,39 +73,72 @@ async function confirmSession(form, requireVerified, onExpired) {
   returnAfterAuth(profile);
 }
 
-function addDemoPicker(form, pilot = false) {
+const trialRoles = [
+  { role: "buyer", label: "测试买家", symbol: "bag" },
+  { role: "seller", label: "测试卖家", symbol: "plus" },
+];
+
+function publicPasswords(options) {
+  const input = options.public_trials;
+  if (!input || !options.pilot || options.demo || options.sysu_sso || options.email_registration) return null;
+  const result = {};
+  for (const { role } of trialRoles) {
+    const value = input["demo_" + role];
+    if (typeof value !== "string" || !value.trim() || value.length > 128) return null;
+    result[role] = value;
+  }
+  return result;
+}
+
+function addDemoPicker(form, pilot = false, passwords = null) {
+  const cards = trialRoles.map(({ role, label, symbol }) =>
+    `<button type="button" data-role="${role}">
+       <strong>${icon(symbol)}${label}<i aria-hidden="true">✓</i></strong>
+       <small>demo_${role}</small>
+       ${passwords ? `<span class="trial-pass"><span>密码</span><code>${esc(passwords[role])}</code></span>` : ""}
+     </button>`).join("");
   form.insertAdjacentHTML("beforebegin", pilot ? `
-    <div class="role-picker pilot-picker" role="group" aria-label="填入内测账号">
-      <button type="button" data-role="buyer">${icon("bag")}测试买家<small>demo_buyer</small></button>
-      <button type="button" data-role="seller">${icon("plus")}测试卖家<small>demo_seller</small></button>
-    </div>` : `<div class="role-picker" role="group" aria-label="填入演示用户名">
+    <div class="role-picker pilot-picker" role="group" aria-label="填入内测账号">${cards}</div>`
+    : `<div class="role-picker" role="group" aria-label="填入演示用户名">
       <span>演示账号</span>
       <button type="button" data-role="buyer">买家</button>
       <button type="button" data-role="seller">卖家</button>
-      <button type="button" data-role="admin">管理员</button>
     </div><p class="role-hint">选角色填入用户名，再输入首次启动时设置的演示密码。</p>`);
   const buttons = form.parentElement.querySelectorAll(".role-picker button");
-  const name = form.elements.username;
+  const { username: name, password } = form.elements;
   name.autocapitalize = "none";
   name.spellcheck = false;
-  const sync = () => buttons.forEach(b => b.setAttribute("aria-pressed", name.value === "demo_" + b.dataset.role));
+  let filled;
+  const sync = () => buttons.forEach(b => {
+    const role = b.dataset.role;
+    const match = name.value === "demo_" + role && (!passwords || password.value === passwords[role]);
+    b.setAttribute("aria-pressed", String(match));
+  });
   buttons.forEach(b => {
     b.onclick = () => {
-      if (name.disabled) return;
-      name.value = "demo_" + b.dataset.role;
-      form.elements.password.value = "";
-      form.elements.password.focus();
+      if (name.disabled || password.disabled || form.dataset?.confirming) return;
+      const role = b.dataset.role;
+      name.value = "demo_" + role;
+      filled = passwords?.[role] || "";
+      password.value = filled;
       form.querySelector("output").textContent = "";
       sync();
+      if (filled) form.querySelector("[type=submit]").focus({ preventScroll: true });
+      else password.focus();
     };
   });
-  name.addEventListener("input", sync);
+  name.addEventListener("input", () => {
+    if (filled && password.value === filled) password.value = "";
+    filled = "";
+    sync();
+  });
+  if (passwords) password.addEventListener("input", sync);
   sync();
 }
 
 async function auth(context) {
   if (context.user) return returnAfterAuth(context.user);
-  const options = mock ? {} : await api("/api/auth/options");
+  const options = mock ? {} : await api("/api/auth/options", { query: { include: "public_trials" } });
   if (options.sysu_sso) return renderSso(context, options);
   renderAuth(context, options);
 }
@@ -142,17 +175,10 @@ function renderSso({ app, run }, options) {
   if (options.pilot !== true) return;
 
   app.querySelector(".sso-access").insertAdjacentHTML("beforeend", `<details>
-    <summary>测试账号与管理员登录</summary>
+    <summary>使用内测账号登录</summary>
     <p class="role-hint" id="pilot-note">仅供集市测试使用。请勿输入学校 NetID 密码。</p>
     <form class="fields" method="post">
-      <label>测试身份
-        <select name="username" autocomplete="username" required>
-          <option value="">请选择测试身份</option>
-          <option value="demo_buyer">测试买家 · demo_buyer</option>
-          <option value="demo_seller">测试卖家 · demo_seller</option>
-          <option value="demo_admin">管理员 · demo_admin</option>
-        </select>
-      </label>
+      <label>测试账号<input name="username" autocomplete="username" maxlength="50" required></label>
       <label>集市测试密码<input name="password" type="password" autocomplete="current-password" aria-describedby="pilot-note" maxlength="128" required></label>
       <output role="alert"></output>
       <button class="btn" type="submit">登录</button>
@@ -162,7 +188,7 @@ function renderSso({ app, run }, options) {
     if (!form.dataset.confirming) await api("/api/login", { method: "POST", body: data });
     return confirmSession(form, false);
   });
-  form.elements.username.onchange = () => { form.elements.password.value = ""; };
+  form.elements.username.oninput = () => { form.elements.password.value = ""; };
 }
 
 function emailFields(options) {
@@ -264,7 +290,7 @@ function renderAuth(context, options, register = false, username = "") {
   };
   const form = mount(
     context,
-    pilot ? "中大集市试用" : register ? "注册中大集市" : "登录中大集市",
+    register ? "注册中大集市" : "登录中大集市",
     `
     ${mock ? "<aside>本地演示，请使用虚构信息。<br>体验账号 buyer，密码 demo</aside>" : ""}
     <label>${pilot || mail ? "集市用户名" : "用户名"}<input name="username" value="${esc(username)}" autocomplete="username" maxlength="50" required></label>
@@ -291,15 +317,23 @@ function renderAuth(context, options, register = false, username = "") {
     },
   );
   if (pilot) {
-    document.title = "试用登录 · 中山大学校园二手集市";
+    const passwords = publicPasswords(options);
+    document.title = "内测登录 · 中山大学校园二手集市";
     form.parentElement.classList.add("pilot-access");
-    form.insertAdjacentHTML("beforebegin", `<div class="school-access pilot">
-      <p>中大统一认证尚未开通，内测期间仅限已分配的账号登录。</p>
-      <a href="/">以访客身份浏览商品 →</a>
-    </div><h2 class="pilot-title">内测账号</h2>
-    <p class="role-hint">点击填入用户名，管理员可直接输入账号。</p>`);
-    addDemoPicker(form, true);
-    form.elements.password.placeholder = "输入集市密码，请勿使用学校密码";
+    form.insertAdjacentHTML("beforebegin", `<div class="pilot-welcome">
+      <p>中山大学校园二手集市 · 课程内测</p>
+      <a href="/">先逛逛商品 ${icon("arrow")}</a>
+    </div>
+    <div class="pilot-intro">
+      <h2>内测账号</h2>
+      <p class="role-hint">${passwords ? "点选身份，自动填入账号和密码" : "点选身份填写用户名，再输入内测密码"}</p>
+    </div>`);
+    addDemoPicker(form, true, passwords);
+    form.elements.password.placeholder = "请输入集市密码";
+    form.elements.username.placeholder = "请输入集市用户名";
+    form.insertAdjacentHTML("afterend", `<p class="pilot-note">${passwords
+      ? "账号由访客共用，订单和消息也会共享。仅限模拟交易，请勿填写个人信息或真实付款。"
+      : "校方统一认证暂未开通，请勿输入学校密码。"}</p>`);
     return;
   }
   form.insertAdjacentHTML(
@@ -442,7 +476,7 @@ async function editor(context) {
       <label>原价（元，选填）<input name="original_price" inputmode="decimal" maxlength="11" value="${esc(p.original_price)}" placeholder="购入时的价格"></label>
     </div>
     <label class="negotiation"><input type="checkbox" name="negotiable" ${p.negotiable ? "checked" : ""}>
-      <span>接受议价</span><small class="sub">${id ? "改价、关闭议价或下架后，原有报价失效。" : "免费赠送的商品不参与议价。"}</small>
+      <span>接受议价</span><small class="sub" aria-live="polite"></small>
     </label>
     <div class="pickup">
       <label>交易地点<select name="campus" required aria-describedby="campus-info">
@@ -509,6 +543,10 @@ async function editor(context) {
     const amount = amountOf(price.value);
     negotiable.disabled = amount === "0.00";
     if (negotiable.disabled) negotiable.checked = false;
+    form.querySelector(".negotiation small").textContent = negotiable.disabled
+      ? "免费赠送不支持议价。"
+      : id ? "改价、关闭议价或下架后，原有报价失效。"
+      : negotiable.checked ? "买家可以向你报价。" : "勾选后，买家可向你报价。";
     traits.innerHTML = listingTraits({
       item_condition: item_condition.value,
       original_price: original_price.value,
@@ -528,4 +566,6 @@ async function editor(context) {
   }
   select.addEventListener("change", showDistrict);
   showDistrict();
+  const { setupListingPreview } = await import("./listing-preview.js");
+  setupListingPreview(form, cleanDescription);
 }
