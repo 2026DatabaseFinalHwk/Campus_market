@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>确认结算 · Campus_market</title>
-    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <title>确认结算 · 中大集市</title>
+    <link rel="icon" href="/market/assets/logo.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./trade.css" />
     <script type="module" src="./checkout.js"></script>
   </head>
@@ -13,12 +13,9 @@
 
     <header class="site-header">
       <div class="site-header__inner">
-        <a class="brand" href="/" aria-label="Campus_market 校园二手集市首页">
-          <span class="brand__mark" aria-hidden="true">CM</span>
-          <span class="brand__text">
-            <span class="brand__name">Campus_market</span>
-            <span class="brand__sub">校园二手集市</span>
-          </span>
+        <a class="brand" href="/" aria-label="中大集市首页">
+          <img src="/market/assets/logo.svg" width="38" height="38" alt="" />
+          <span class="brand__name">中大集市</span>
         </a>
         <nav class="header-nav" aria-label="快捷导航">
           <a href="/">返回集市</a>
@@ -227,7 +224,7 @@
             >
               <span class="success-icon" aria-hidden="true">✓</span>
               <p class="eyebrow">下单成功</p>
-              <h2>款项已冻结，等待交付</h2>
+              <h2>款项已冻结，待确认收货</h2>
               <p class="success-lead">
                 请与卖家约定线下面交。验收后确认收货，未收到或有异议可在订单详情申请管理员介入。
               </p>
@@ -254,7 +251,7 @@
                   id="success-orders-link"
                   class="button button--primary button--block"
                   href="./orders.html?side=buyer"
-                >查看我的订单</a>
+                >查看订单详情</a>
                 <button
                   id="success-wallet-retry"
                   class="button button--ghost button--block"

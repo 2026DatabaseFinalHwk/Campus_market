@@ -46,6 +46,11 @@ def install(cur, name):
     cur.execute(f"USE {name}")
     for number in range(1, LATEST + 1):
         _migrate(cur, name, number)
+    # 仅为刚创建的课堂演示库和临时测试库加速，启动已有库时不自动执行 DDL。
+    for statement in _statements((SCRIPTS / "optional_feed_indexes.sql").read_text(encoding="utf-8-sig")):
+        cur.execute(statement)
+        while cur.nextset():
+            pass
 
 
 def _migrate(cur, name, number):

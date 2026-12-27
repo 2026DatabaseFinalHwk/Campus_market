@@ -4,11 +4,34 @@
 
 从包含部署模块的 Git 工作区根目录执行 `python deploy/pack_course.py ../output/CampusMarketPilot.zip`。本地源码可以更新。云端安装器会核对原站 `/opt/Campus_market` 的提交，使用这套升级包时请保留原站的 `975b58c` 基线。
 
-## 运行前
+## 更新已安装的内测站
+
+已安装内测账号时使用本节。先在包含本次改动的 Git 工作区打包，将默认内测包放到 ECS 的 `/root/CampusMarketPilot-next.zip`，保留原来的安装包。不要在原站执行 `git pull`。以下操作仅适用于独立内测模式，若已启用其他认证配置或切换了目录，预检会停止。
+
+```bash
+cd /opt/Campus_market
+.venv/bin/python /root/CampusMarketPilot-next.zip check-update
+```
+
+预检核对实际运行目录、登录模式、上传目录、内测账号和商品清单，在候选版本上请求商品列表。预检不重启服务。见到 `UPDATE CHECK OK` 后，在允许短暂停服的时间执行下面的更新。
+
+```bash
+.venv/bin/python /root/CampusMarketPilot-next.zip update
+```
+
+更新会再次预检，把旧版保留在 `/opt/.cm-previous-随机名/site`，切换程序目录，重新启动，核对登录选项、商品列表以及首页和脚本的实际内容。记下输出的备份名。启动或检查失败时脚本会尝试回退并复查。看到 `PILOT READY` 后，另在公网检查首页、商品详情及 `/api/auth/options`，后者应为 `{"demo":false,"pilot":true}`。若只需回退本次代码，用实际备份名替换下面的示例。
+
+```bash
+.venv/bin/python /root/CampusMarketPilot-next.zip rollback --backup .cm-previous-abcd1234
+```
+
+回退也会保存切换前的版本，并输出新备份名。仅切换代码，保留当前账号、登录配置、数据库和图片。更新与回退均不执行建表、加索引、导入或停用账号操作。网站正常运行的超时订单处理仍会在启动时执行。若服务无法恢复，先检查 `systemctl status campus-market --no-pager`，保留旧版目录和错误信息，不要使用 `retire` 恢复代码。
+
+## 首次安装前
 
 - 现有服务使用 `/opt/Campus_market/.venv`、`/etc/campus-market.env`、`campus-market.service.d/https.conf`、本机 MySQL 8.4 和 Nginx。数据库应已完成 001 至 017。无需修改安全组和证书。
 - 安装会向云端 `campus_market` 写入三名用户、三个零余额钱包、107 件标明“样例”的商品和对应图片引用。不会导入本地密码、邮箱、学号、模拟订单、流水、充值或评价。已有账号不被接管。存在同名账号或未完成订单时停止。
-- 访客可浏览。内测期间暂停公开注册和其他账号登录。原有用户仍保留。两个测试账号只能相互交易，可互换买卖角色。网站跳转到学校认证页后不会获得本地登录状态，也不会记为通过校方认证。请勿输入或分享学校密码。后续统一认证需先向中大申请 [统一认证服务](https://inc.sysu.edu.cn/service/SSO)。
+- 访客可浏览。内测期间暂停公开注册和其他账号登录。原有用户仍保留。两个测试账号只能相互交易，可互换买卖角色。开通统一认证前，内测站不显示校方登录按钮。请勿输入或分享学校密码。后续统一认证需先向中大申请 [统一认证服务](https://inc.sysu.edu.cn/service/SSO)。
 - 没有预设余额。完成模拟交易会在云端项目库留下订单、评价、钱包流水和统计。请将这套数据用于课程，真正对外运营前需分开存放测试数据。
 
 ## 上传与检查

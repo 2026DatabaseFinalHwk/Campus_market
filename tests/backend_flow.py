@@ -119,9 +119,17 @@ def verify(app):
     api(buyer, product_url, {"status": "offline"}, 403, method="PATCH")
     api(seller, product_url, {"status": "offline"}, method="PATCH")
     expect(api(visitor, "/products?q=教材")["total"], 0, "下架后搜索不到")
+    related_url = f"/products/{second}?include=related"
+    expect(api(visitor, related_url)["related"], [], "不推荐下架商品和当前商品")
     api(seller, product_url, {"status": "on_sale"}, method="PATCH")
     found = api(visitor, "/products?q=教材&page=1&page_size=12")
     expect([p["product_id"] for p in found["items"]], [first], "访客关键词搜索")
+    card = api(visitor, "/products?q=教材&page_size=1&view=card")
+    expect(card["items"], [{k: v for k, v in found["items"][0].items()
+                            if k not in {"description", "meetup_location"}}], "卡片不传正文和面交地点")
+    expect(card["total"], 1, "刚好一页的商品数量")
+    beyond = api(visitor, "/products?q=教材&page=3&page_size=1&view=card")
+    expect((beyond["total"], beyond["items"]), (1, []), "越界空页保留总数")
     for query, expected in [
         ("campus=东校园&min_price=0.00&max_price=50.00&sort=latest", [first]),
         ("q=附笔记", [first]), ("min_price=30.00", [first]), ("max_price=20.00", [second]),
@@ -137,13 +145,18 @@ def verify(app):
     expect((detail["seller_nickname"], detail["recent_reviews"]), ("flow_seller", []), "新卖家暂无评价")
     private = {"username", "password", "password_hash", "student_id", "school_email"}
     expect(private.intersection(detail), set(), "公开详情不含卖家登录和认证资料")
+    expect("related" in detail, False, "默认详情不附带推荐")
+    expect(api(visitor, related_url)["related"], card["items"], "推荐与集市共用公开卡片字段")
+    expect(api(seller, related_url)["related"], [], "不向卖家推荐自己的商品")
     api(buyer, "/favorites", {"product_id": first})
+    expect(api(buyer, related_url)["related"][0]["is_favorite"], True, "推荐保留买家收藏状态")
     expect(api(buyer, "/favorites")["items"][0]["product_id"], first, "未认证也可收藏")
     api(buyer, f"/favorites/{first}", method="DELETE")
     expect(api(buyer, "/favorites")["total"], 0, "取消收藏")
     photos = ["/market/assets/english.svg", "/market/assets/book.svg"]
     edited = api(seller, product_url, {"image_urls": photos}, method="PATCH")
     expect(edited["image_urls"], photos, "图片按封面顺序保存")
+    expect("related" in edited, False, "修改商品不附带推荐")
     expect(api(visitor, "/products?q=教材")["items"][0]["image_url"], photos[0], "首页封面")
 
     buy = {"product_id": first, "expected_price": "30.00", "request_key": "test-buy-1"}
@@ -251,6 +264,19 @@ def verify(app):
     day = completed["completed_at"][:10]
     stats = api(admin, f"/admin/statistics?start_date={day}&end_date={day}")
     expect((stats["completed_orders"], stats["turnover"]), (1, "30.00"), "仅计已完成订单")
+    expect(api(visitor, related_url)["related"], [], "不推荐已售商品")
+
+    # 从已售详情继续找同类。旧校区为空时不猜位置，同秒发布时用编号保证顺序。
+    local = api(seller, "/products", {**item, "title": "东校园旧书"}, 201)["product_id"]
+    others = [api(seller, "/products", {**legacy, "title": f"南校园旧书{i}", "campus": "南校园"},
+                  201)["product_id"] for i in range(4)]
+    different = next(c["category_id"] for c in groups if c["category_id"] != books["category_id"])
+    api(seller, "/products", {**item, "category_id": different, "title": "台灯"}, 201)
+    related = api(visitor, product_url + "?include=related")["related"]
+    newest = list(reversed(others))
+    expect([p["product_id"] for p in related], [local, *newest[:3]], "同类同校区优先，按最新补满四件")
+    unlocated = api(visitor, related_url)["related"]
+    expect([p["product_id"] for p in unlocated], newest, "无校区时按同类最新推荐")
     api(buyer, "/logout", method="POST")
     api(buyer, "/me", status=401)
     return count

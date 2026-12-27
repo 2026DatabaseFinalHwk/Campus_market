@@ -1,5 +1,5 @@
 import { renderNav } from "../shared/nav.js";
-import { canTrade } from "../shared/account.js";
+import { canTrade, managementOnly } from "../shared/account.js";
 import { api, gate, params, back, mock, tradeLink, here, needsVerification } from "./service.js";
 import { catalog, detail, manage } from "./products.js";
 import { auth, verify, editor } from "./forms.js";
@@ -55,7 +55,7 @@ async function start() {
     });
     if (!user && !["index", "product", "login"].includes(page))
       return location.replace(gate("login"));
-    if (page === "edit" && !params.has("product_id") && !canTrade(user))
+    if (page === "edit" && !params.has("product_id") && !canTrade(user) && !managementOnly(user))
       return location.replace(gate("verify"));
     const context = { app, user, run, toast, page };
     const render = {

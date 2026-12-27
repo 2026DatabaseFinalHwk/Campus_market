@@ -15,6 +15,11 @@ def pack(target, *, email=False, sysu=False):
                                         cwd=ROOT).decode().split("\0"))
     if not {"backend/course_server.py", "backend/sysu_sso.py", "frontend/shared/account.js"} <= files:
         raise RuntimeError("请从包含课程部署模块的 Git 版本打包")
+    # 独立校内测试工具仅随统一认证包分发。
+    files.discard("backend/sysu_check.py")
+    files.add("database/reconcile_wallets.sql")
+    if sysu:
+        files.add("backend/sysu_check.py")
     target.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as z:
         for name in sorted(files):
@@ -23,7 +28,7 @@ def pack(target, *, email=False, sysu=False):
                 continue
             if name.startswith("backend/") and file.suffix != ".py":
                 continue
-            if name.startswith("database/") and file.name != "check_marketplace.sql":
+            if name.startswith("database/") and file.name not in {"check_marketplace.sql", "reconcile_wallets.sql"}:
                 continue
             if name.startswith("frontend/") and file.suffix not in (".html", ".css", ".js", ".jpg", ".json", ".svg", ".md"):
                 raise RuntimeError(name)
@@ -31,6 +36,7 @@ def pack(target, *, email=False, sysu=False):
                 ast.parse(file.read_text(encoding="utf-8-sig"), feature_version=(3, 10))
             z.write(file, "release/"+name)
         if sysu:
+            z.write(ROOT/"backend/requirements.txt", "requirements.txt")
             z.write(ROOT/"deploy/sysu_install.py", "__main__.py")
             z.write(ROOT/"deploy/course_install.py", "course_install.py")
             z.write(ROOT/"deploy/SYSU.md", "README.md")

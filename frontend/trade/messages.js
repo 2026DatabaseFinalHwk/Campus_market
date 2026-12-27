@@ -16,13 +16,15 @@ function bubble(message) {
   return li;
 }
 
-// 订单页结算或取消后重新渲染。先停止旧轮询，已结束的订单只读取一次。
-export function mountMessages(order) {
+// 同一用户刷新待交付订单时保留草稿和阅读位置。切换用户、订单或终态时重建。
+export function mountMessages(order, userId, onProgress) {
   const root = document.getElementById("order-messages");
   if (IS_MOCK || !root || !order) return;
-  if (current) current.abort();
+  if (current && current.userId === userId && current.orderId === order.order_id &&
+      current.status === order.status) return;
+  current?.controller.abort();
   const controller = new AbortController();
-  current = controller;
+  current = { userId, orderId: order.order_id, status: order.status, controller };
   const active = () => !controller.signal.aborted;
   const path = "/api/orders/" + order.order_id + "/messages";
   root.hidden = false;
@@ -94,7 +96,9 @@ export function mountMessages(order) {
     fetching = true;
     load.disabled = earlier.disabled = true;
     try {
-      const query = older ? { before_id: list.firstElementChild.dataset.messageId } : {};
+      const tail = Number(list.lastElementChild?.dataset.messageId || 0);
+      const query = older ? { before_id: list.firstElementChild.dataset.messageId }
+        : tail ? { after_id: tail } : {};
       const result = await requestJson(path, { query });
       if (!active()) return;
       if (result.order_status !== "pending") readOnly();
@@ -104,15 +108,15 @@ export function mountMessages(order) {
         earlier.hidden = !result.has_more;
         insert(rows, true);
       } else {
-        const tail = Number(list.lastElementChild?.dataset.messageId || 0);
-        // 窗口休眠后若一次新增超过一页，从最新页重新载入，避免中间出现断层。
-        if (tail && rows.length && rows[0].message_id > tail) list.replaceChildren();
+        // 留言编号为全表共享，编号跳跃并不表示本单漏读。仅增量溢出时重载窗口。
+        if (tail && result.has_more && rows[0]?.message_id > tail) list.replaceChildren();
         if (!list.childElementCount) earlier.hidden = !result.has_more;
         const messages = rows.filter(row => row.message_id > tail);
         insert(messages, false);
         if (messages.some(row => !row.is_mine)) window.dispatchEvent(new Event("cm:unread"));
       }
       form.hidden = !pending;
+      onProgress(result);
     } catch (error) {
       if (!active()) return;
       empty.hidden = true;

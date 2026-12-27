@@ -53,6 +53,56 @@ def mark_order_read(cur, order_id, user_id, last_message_id):
     """, (order_id, user_id, last_message_id, last_message_id))
 
 
+@inbox_bp.get("/me/worklist")
+def worklist():
+    """个人中心按需读取。与订单列表的归属和状态筛选一致，不影响消息已读位置。"""
+    user = require_user()
+    uid = user["user_id"]
+    with get_db().cursor() as cur:
+        if user["role"] == "admin":
+            cur.execute("""
+                SELECT (SELECT COUNT(*) FROM order_disputes WHERE status='open') AS disputes,
+                       (SELECT COUNT(*) FROM product_reports WHERE status='open') AS reports
+            """)
+            return {"user_id": uid, **cur.fetchone()}
+
+        # 分开利用买家和卖家索引。窗口计数和首条提醒共用快照，历史无付款订单也计入。
+        cur.execute("""
+            WITH pending AS (
+                SELECT 'buyer' AS side, o.order_id
+                  FROM orders o WHERE o.buyer_id=%s AND o.status='pending'
+                UNION ALL
+                SELECT 'seller', o.order_id
+                  FROM products p JOIN orders o ON o.product_id=p.product_id
+                 WHERE p.seller_id=%s AND o.status='pending'
+            ), tasks AS (
+                SELECT pending.side, o.order_id, o.product_title, o.expires_at,
+                       o.delivered_at IS NOT NULL AS delivered,
+                       CASE WHEN COALESCE(pay.status,'')<>'held' THEN 'history'
+                            WHEN EXISTS (SELECT 1 FROM order_disputes d
+                                         WHERE d.order_id=o.order_id AND d.status='open') THEN 'dispute'
+                            WHEN o.expires_at<=NOW() THEN 'expired'
+                            ELSE 'active' END AS phase
+                  FROM pending JOIN orders o ON o.order_id=pending.order_id
+                  LEFT JOIN payments pay ON pay.order_id=o.order_id
+            )
+            SELECT tasks.*,
+                   COUNT(CASE WHEN side='buyer' THEN 1 END) OVER () AS buying,
+                   COUNT(CASE WHEN side='seller' THEN 1 END) OVER () AS selling
+              FROM tasks
+             ORDER BY CASE phase WHEN 'active' THEN 0 WHEN 'dispute' THEN 1
+                                 WHEN 'expired' THEN 2 ELSE 3 END,
+                      expires_at IS NULL, expires_at, order_id
+             LIMIT 1
+        """, (uid, uid))
+        row = cur.fetchone()
+    if not row:
+        return {"user_id": uid, "buying": 0, "selling": 0, "order": None}
+    row["delivered"] = bool(row["delivered"])
+    row["expires_at"] = timestamp(row["expires_at"]) if row["phase"] == "active" else None
+    return {"user_id": uid, "buying": row.pop("buying"), "selling": row.pop("selling"), "order": row}
+
+
 @inbox_bp.get("/inbox/unread")
 def unread():
     uid = require_user()["user_id"]

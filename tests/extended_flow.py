@@ -120,6 +120,13 @@ def verify(app):
     check(datetime.fromisoformat(info["expires_at"]) - datetime.fromisoformat(info["created_at"]),
           timedelta(hours=48))
     api(seller, path + "/messages", {"content": "在图书馆见"}, 201)
+    for client, side, buying, selling in ((buyer, "buyer", 1, 0), (seller, "seller", 0, 1)):
+        work = api(client, "/me/worklist")
+        check((work["buying"], work["selling"]), (buying, selling))
+        check(work["order"], {"side": side, "order_id": first, "product_title": item["title"],
+                              "phase": "active", "expires_at": info["expires_at"], "delivered": False})
+    check(api(other, "/me/worklist?role=admin&user_id=" + str(ids["buyer"])),
+          {"user_id": ids["other"], "buying": 0, "selling": 0, "order": None})
     check(api(buyer, "/inbox/unread")["unread_count"], 1)
     api(buyer, path + "/messages")
     check(api(buyer, "/inbox/unread")["unread_count"], 0)
@@ -131,6 +138,9 @@ def verify(app):
     api(seller, path + "/cancel", {}, 409)
     expire(first)
     check(sweep(), 0)
+    work = api(buyer, "/me/worklist")["order"]
+    check((work["phase"], work["expires_at"]), ("dispute", None))
+    check(api(admin, "/me/worklist")["disputes"], api(admin, "/admin/cases?kind=dispute")["total"])
     check(balance(buyer), ("80.00", "20.00"))
     check(api(admin, "/admin/cases?kind=dispute")["items"][0]["case_id"], did)
     resolve = f"/admin/cases/dispute/{did}/resolve"
@@ -139,6 +149,7 @@ def verify(app):
     api(admin, resolve, refund)
     api(admin, resolve, refund, 409)
     check(api(buyer, path)["dispute"]["action"], "refund")
+    check(api(buyer, "/me/worklist")["order"], None)
     check(balance(buyer), ("100.00", "0.00"))
     check(balance(seller), ("0.00", "0.00"))
     check(api(buyer, product).get("negotiated_price"), None)
@@ -160,6 +171,7 @@ def verify(app):
     check(api(other, "/me/reports")["total"], 0)
     api(buyer, "/favorites", {"product_id": pid})
     check(api(admin, "/admin/cases?kind=report")["items"][0]["case_id"], rid)
+    check(api(admin, "/me/worklist")["reports"], api(admin, "/admin/cases?kind=report")["total"])
     api(admin, f"/admin/cases/report/{rid}/resolve", {"action": "takedown", "resolution": "修正信息"})
     decision = api(buyer, "/me/reports")["items"][0]
     check((decision["report_id"], decision["action"]), (rid, "takedown"))

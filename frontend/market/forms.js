@@ -1,5 +1,5 @@
 import { esc } from "../shared/nav.js";
-import { canTrade } from "../shared/account.js";
+import { canTrade, managementOnly } from "../shared/account.js";
 import {
   api,
   back,
@@ -72,16 +72,6 @@ async function confirmSession(form, requireVerified, onExpired) {
   if (requireVerified && !profile.is_verified) throw Error("认证状态尚未更新，请稍后重试");
   returnAfterAuth(profile);
 }
-// 独立的学校官网入口，不传递任何集市参数，也不根据跳转改变登录或认证状态。
-const schoolEntry = `<a class="school-entry" href="https://cas.sysu.edu.cn/esc-sso/login" target="_blank" rel="noopener noreferrer">
-      打开中山大学统一身份认证 <span aria-hidden="true">↗</span></a>`;
-
-function schoolLink(container) {
-  container.insertAdjacentHTML("beforeend", `<div class="school-access">
-    ${schoolEntry}
-    <p>学校官网将在新标签页打开。集市账号独立登录，访问官网不会改变本站认证状态。请勿在集市输入 NetID 密码。</p>
-    </div>`);
-}
 
 function addDemoPicker(form) {
   form.insertAdjacentHTML("beforebegin", `<div class="role-picker" role="group" aria-label="填入演示用户名">
@@ -118,7 +108,8 @@ const ssoErrors = new Map([
   ["denied", "本次认证已取消或未获授权，请重新登录。"],
   ["expired", "登录请求已过期，请在当前浏览器重新登录。"],
   ["unavailable", "学校认证服务暂时无法连接，请稍后重试。"],
-  ["ineligible", "未能确认在读学生身份。请核对学校账号，如有疑问请联系集市管理员。"],
+  ["incomplete", "学校返回的身份资料不完整，集市暂时无法核验。请联系集市管理员检查授权字段。"],
+  ["ineligible", "当前账号的用户类型或在校状态不符合在读学生条件。如有疑问，请联系集市管理员。"],
   ["conflict", "学校身份与已有账号冲突，请联系集市管理员。"],
   ["suspended", "集市账号已暂停使用，请联系集市管理员。"],
   ["failed", "本次认证未完成，请重新登录。"],
@@ -296,8 +287,7 @@ function renderAuth(context, options, register = false, username = "") {
   if (pilot) {
     document.title = "试用登录 · 中山大学校园二手集市";
     form.insertAdjacentHTML("beforebegin", `<div class="school-access pilot">
-      ${schoolEntry}
-      <p>此链接会在新标签页打开学校官网。集市暂未接入统一认证，在学校登录后也不会自动登录集市。</p>
+      <p>中大统一认证尚未开通。你可以先浏览商品，内测期间仅限测试账号登录。</p>
       <a href="/">以访客身份浏览商品 →</a>
     </div><h2 class="pilot-title">管理员与测试账号登录</h2>
     <p class="role-hint">仅限已分配的集市账号。请勿输入学校 NetID 密码。</p>`);
@@ -317,7 +307,6 @@ function renderAuth(context, options, register = false, username = "") {
     if (register) setupMail(context, form, options, "/api/register/email/send");
   } else if (!register) {
     if (options.demo) addDemoPicker(form);
-    schoolLink(form.parentElement);
   }
   form.nextElementSibling.onclick = () => {
     if (!form.hasAttribute("aria-busy")) renderAuth(context, options, !register, form.elements.username.value.trim());
@@ -326,7 +315,6 @@ function renderAuth(context, options, register = false, username = "") {
 
 function verify(context) {
   renderVerification(context);
-  if (!context.user.email_registration && !context.user.sysu_sso) schoolLink(context.app.querySelector(".panel"));
 }
 
 function renderVerification(context) {
@@ -410,10 +398,10 @@ function renderVerification(context) {
 
 async function editor(context) {
   const id = params.has("product_id") ? productId(params.get("product_id")) : null;
-  if (!id && !mock && context.user.demo_verification && context.user.role === "admin") {
+  if (!id && !mock && managementOnly(context.user)) {
     context.app.innerHTML = `<section class="panel narrow">
       <h1>请切换卖家账号</h1>
-      <p>演示管理员负责处理交易争议。请退出后用 demo_seller 或其他已认证的普通账号发布闲置。</p>
+      <p>管理员负责处理交易争议。请退出后用有交易权限的普通账号发布闲置。</p>
       <a class="btn" href="/market/profile.html?api_mode=live">前往个人中心</a></section>`;
     return;
   }

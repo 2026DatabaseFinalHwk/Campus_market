@@ -1,4 +1,11 @@
 // 交易资格由后端判断。试用账号可以参加模拟交易，但不代表已核验学生身份。
+// 内测模式会为所有登录者返回 is_test_account，管理员的值为 false。
+export function managementOnly(user) {
+  return user?.role === "admin" && Boolean(
+    user.demo_verification || user.email_registration || user.sysu_sso || "is_test_account" in user
+  );
+}
+
 export function canTrade(user) {
   return user?.is_verified === true || user?.is_test_account === true;
 }

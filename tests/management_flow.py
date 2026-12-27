@@ -55,7 +55,8 @@ def verify(app):
     old_session = app.test_client()
     api(old_session, "/login", seller_login)
     api(app.test_client(), "/admin/users", expected=401)
-    for tab in ("users", "products", "orders", "actions"):
+    api(app.test_client(), "/admin/reconciliation", expected=401)
+    for tab in ("users", "products", "orders", "actions", "reconciliation"):
         api(seller, f"/admin/{tab}", expected=403)
     users = api(admin, f"/admin/users?q={prefix}&page=2&page_size=1")
     expect((users["total"], len(users["items"])), (3, 1), "按用户名搜索与分页")
@@ -102,8 +103,19 @@ def verify(app):
         expect(cur.fetchone()["status"], "expired", "下架使议价失效")
 
     api(admin, "/admin/recharge", {"user_id": buyer_id, "amount": "20.00", "request_key": prefix})
+    def audit():
+        result = api(admin, "/admin/reconciliation")
+        expect((result["balanced"], result["difference"], result["wallet_errors"], result["payment_errors"]),
+               (True, "0.00", 0, 0), "账户及订单核对")
+        expect(result["held"], result["frozen"], "待结算支付与冻结额一致")
+        return result
+
+    before = audit()
     purchase = {"product_id": pid, "expected_price": "12.50", "request_key": prefix}
     oid = api(buyer, "/orders", purchase)["order_id"]
+    held = audit()
+    expect(held["payments_checked"], before["payments_checked"] + 1, "增加一笔冻结")
+    expect(held["entries_checked"], before["entries_checked"] + 1, "一笔冻结流水")
     listing = api(admin, f"/admin/orders?product_id={pid}&status=pending")
     expect(listing["items"][0]["order_id"], oid, "按商品查询待交付订单")
     api(admin, f"/orders/{oid}/messages", expected=403)
@@ -116,6 +128,9 @@ def verify(app):
         expect(api(admin, endpoint, reason)["payment_status"], "refunded", "管理员取消与重试")
     wallet = api(buyer, "/wallet")
     expect((wallet["available_balance"], wallet["frozen_balance"]), ("20.00", "0.00"), "只退款一次")
+    refunded = audit()
+    expect(refunded["entries_checked"], held["entries_checked"] + 1, "只有一条解冻流水")
+    expect(refunded["frozen"], before["frozen"], "退款还原冻结额")
     logs = api(admin, f"/admin/actions?q={prefix}")["items"]
     expect([row["action"] for row in logs],
            ["cancel_order", "release", "takedown", "resume", "suspend"], "失败和重试不重复记账")
@@ -153,4 +168,29 @@ def verify(app):
         old_purchase = api(admin, "/orders", new_order)["order_id"]
     api(admin, f"/orders/{old_purchase}/complete", {})
     expect(api(admin, "/wallet")["available_balance"], "1.00", "存量订单可结算")
+    audit()
+    # 在隔离库模拟两个账户各差一分，总量仍守恒。逐户核对应检出两处差异。
+    with app.app_context(), get_db().cursor() as cur:
+        def offset(value):
+            cur.execute("""UPDATE wallets SET available_balance=available_balance+IF(user_id=%s,%s,-%s)
+                           WHERE user_id IN (%s,%s)""", (buyer_id, value, value, buyer_id, seller_id))
+        offset("0.01")
+        try:
+            issue = api(admin, "/admin/reconciliation")
+            expect((issue["balanced"], issue["wallet_errors"], issue["difference"]),
+                   (False, 2, "0.00"), "逐户核对不可仅看总量")
+        finally:
+            offset("-0.01")
+    audit()
+    # 模拟历史订单缺少支付记录，明确列出未覆盖范围，避免把它默认为已对账。
+    with app.app_context(), get_db().cursor() as cur:
+        cur.execute("""INSERT INTO products (seller_id, category_id, title, description, price, status)
+                       VALUES (%s, %s, '历史商品', '核账测试', 4.00, 'sold')""",
+                    (seller_id, item["category_id"]))
+        cur.execute("""INSERT INTO orders (product_id, buyer_id, deal_price, product_title, status, completed_at)
+                       VALUES (%s, %s, 4.00, '历史商品', 'completed', NOW())""", (cur.lastrowid, buyer_id))
+        legacy_order_id = cur.lastrowid
+    report = api(admin, "/admin/reconciliation")
+    expect(report["unlinked_orders"] >= 1 and report["first_unlinked_id"] <= legacy_order_id,
+           True, "无支付记录的历史订单单独说明")
     return count

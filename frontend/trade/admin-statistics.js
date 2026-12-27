@@ -9,7 +9,7 @@ import {
   tradeUrl,
   verifyUrl,
 } from "./trade-shell.js";
-import { formatAmount } from "./trade-utils.js";
+import { amountToCents, formatAmount } from "./trade-utils.js";
 
 const dom = {
   loading: document.getElementById("stat-loading"),
@@ -40,10 +40,16 @@ const dom = {
   chartRange: document.getElementById("stat-chart-range"),
   dailyBody: document.getElementById("stat-daily-body"),
   average: document.getElementById("stat-average"),
+  countChange: document.getElementById("stat-count-change"),
+  turnoverChange: document.getElementById("stat-turnover-change"),
+  averageChange: document.getElementById("stat-average-change"),
+  comparisonNote: document.getElementById("stat-comparison-note"),
   empty: document.getElementById("stat-empty"),
   groupingNote: document.getElementById("stat-grouping-note"),
   categoryChart: document.getElementById("stat-category-chart"),
   categoryMetric: document.getElementById("stat-category-metric"),
+  sortOrders: document.getElementById("stat-sort-orders"),
+  sortTurnover: document.getElementById("stat-sort-turnover"),
   categoryBody: document.getElementById("stat-category-body"),
   campusChart: document.getElementById("stat-campus-chart"),
   campusBody: document.getElementById("stat-campus-body"),
@@ -76,6 +82,7 @@ function parseDateInput(value) {
     return null;
   }
   const year = Number(match[1]);
+  if (year < 1000) return null;
   const month = Number(match[2]);
   const day = Number(match[3]);
   const date = new Date(year, month - 1, day);
@@ -186,12 +193,19 @@ function showFilterError(message) {
 
 function setBusy(busy) {
   state.busy = busy;
-  for (const button of [dom.query, dom.today, dom.week, dom.rolling, dom.month]) {
-    button.disabled = busy;
+  for (const control of dom.form.elements) {
+    control.disabled = busy;
   }
   dom.query.textContent = busy ? "统计中…" : "查询";
-  dom.queryStatus.textContent = busy ? "正在更新统计…" : "";
+  updateQueryStatus();
   dom.view.setAttribute("aria-busy", String(busy));
+}
+
+function updateQueryStatus() {
+  const applied = state.summary;
+  const dirty = applied && (dom.startDate.value !== applied.start_date || dom.endDate.value !== applied.end_date);
+  dom.queryStatus.textContent = state.busy ? "正在更新统计…"
+    : dirty ? `日期尚未应用，下方仍显示 ${applied.start_date} 至 ${applied.end_date} 的数据。` : "";
 }
 
 function readRange() {
@@ -203,6 +217,9 @@ function readRange() {
   if (startDate.getTime() > endDate.getTime()) {
     return { error: "开始日期不能晚于结束日期。" };
   }
+  if (dom.endDate.value > toDateInputValue(todayDate())) {
+    return { error: "结束日期不能晚于北京时间今天。" };
+  }
   const span = (Date.parse(`${dom.endDate.value}T00:00:00Z`) - Date.parse(`${dom.startDate.value}T00:00:00Z`)) / 86400000;
   if (span >= 366) return { error: "每次最多查看 366 个自然日，请缩小日期区间。" };
   return {
@@ -213,13 +230,48 @@ function readRange() {
   };
 }
 
+// 接口金额始终是两位小数字符串。比较时按整数分相减，零基数也能看清变化量。
+function renderChange(target, current, previous, currency = true) {
+  target.replaceChildren();
+  if (previous == null || current == null) {
+    target.textContent = previous == null ? "上期无成交" : `上期 ${formatAmount(previous)}`;
+    return;
+  }
+  const units = (value) => currency ? BigInt(value.replace(".", "")) : BigInt(value);
+  const difference = units(current) - units(previous);
+  const absolute = difference < 0n ? -difference : difference;
+  const amount = currency ? formatAmount(`${absolute / 100n}.${pad2(absolute % 100n)}`) : `${absolute} 笔`;
+  const badge = document.createElement("span");
+  badge.dataset.direction = difference < 0n ? "down" : difference > 0n ? "up" : "flat";
+  badge.textContent = difference === 0n ? "持平" : `${difference > 0n ? "增加" : "减少"} ${amount}`;
+  target.append(badge, `上期 ${currency ? formatAmount(previous) : previous + " 笔"}`);
+}
+
 function renderKpis(range, startValue, endValue) {
   dom.completedOrders.textContent = String(range.completed_orders ?? 0);
   dom.turnover.textContent = formatAmount(range.turnover);
   const count = Number(range.completed_orders ?? 0);
-  dom.average.textContent = count ? formatAmount((Number(range.turnover) / count).toFixed(2)) : "—";
+  // 旧接口和本地模拟模式未提供每单均额，按分取整避免 2.01 ÷ 2 显示成 1.00。
+  const average = range.average_order_amount
+    ?? (count ? (Math.round(amountToCents(range.turnover) / count) / 100).toFixed(2) : null);
+  dom.average.textContent = formatAmount(average);
+  const previous = range.previous_period;
+  for (const target of [dom.countChange, dom.turnoverChange, dom.averageChange, dom.comparisonNote]) {
+    target.hidden = !previous;
+  }
+  if (previous) {
+    renderChange(dom.countChange, count, previous.completed_orders, false);
+    renderChange(dom.turnoverChange, range.turnover, previous.turnover);
+    renderChange(dom.averageChange, average, previous.average_order_amount);
+    const period = previous.start_date === previous.end_date
+      ? previous.start_date : `${previous.start_date} 至 ${previous.end_date}`;
+    dom.comparisonNote.textContent = `上期为紧邻的前 ${range.daily.length} 天（${period}）。`
+      + (endValue === toDateInputValue(todayDate()) ? "今天的数据截至查询时。" : "");
+  }
   dom.empty.hidden = count > 0;
-  dom.groupingNote.textContent = range.grouping_note ?? "按完成日期统计，缺少分类或校区时归为未标注。";
+  dom.groupingNote.textContent = range.legacy_orders
+    ? `有 ${range.legacy_orders} 笔历史订单缺少快照，缺失的分类或校区按商品当前资料归组。`
+    : range.grouping_note ?? "按完成日期统计，缺少分类或校区时归为未标注。";
   dom.rangeLabel.textContent =
     startValue === endValue
       ? `统计日期：${startValue}`
@@ -246,27 +298,10 @@ function renderChart(daily, startValue, endValue) {
   const hasEcharts = Boolean(globalThis.echarts);
   dom.chartFallback.hidden = hasEcharts;
   dom.chart.hidden = !hasEcharts;
-  dom.chartRange.textContent = `${startValue} 至 ${endValue}，共 ${daily.length} 天；无成交日期记为零。`;
-
-  const totalOrders = daily.reduce(
-    (sum, day) => sum + Number(day.completed_orders ?? 0),
-    0,
-  );
-  const totalTurnoverCents = daily.reduce((sum, day) => {
-    const value = String(day.turnover ?? "0");
-    const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(value);
-    return (
-      sum +
-      (match
-        ? Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"))
-        : 0)
-    );
-  }, 0);
+  dom.chartRange.textContent = `${startValue} 至 ${endValue}，共 ${daily.length} 天。无成交日期记为零。`;
   dom.chart.setAttribute(
     "aria-label",
-    `所选区间完成订单 ${totalOrders} 笔，成交额 ${formatAmount(
-      (totalTurnoverCents / 100).toFixed(2),
-    )}。详见下方按日明细表。`,
+    `所选区间完成订单 ${state.summary.completed_orders} 笔，成交额 ${formatAmount(state.summary.turnover)}。详见下方按日明细表。`,
   );
 
   if (!hasEcharts) {
@@ -311,7 +346,7 @@ function renderChart(daily, startValue, endValue) {
           for (const item of params) {
             const value =
               item.seriesName === "成交额"
-                ? formatAmount(item.value)
+                ? formatAmount(daily[item.dataIndex].turnover)
                 : `${item.value} 笔`;
             lines.push(`${item.marker}${item.seriesName}：${value}`);
           }
@@ -402,7 +437,7 @@ function showBreakdownChart(target, options, empty, emptyLabel = "暂无已完�
     const chart = state.breakdownCharts.get(target);
     chart.setOption({ animation: !globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches,
       aria: { enabled: true }, color: ["#1f6f57", "#b9632a", "#8ba661", "#6496a4", "#b08cbb", "#aaa39a"],
-      ...options,
+      ...(empty ? {} : options),
       graphic: empty ? [{ type: "text", left: "center", top: "center",
         style: { text: emptyLabel, fill: "#66736c", fontSize: 14 } }] : [],
     }, true);
@@ -413,22 +448,39 @@ function showBreakdownChart(target, options, empty, emptyLabel = "暂无已完�
 }
 
 function renderBreakdowns(summary) {
-  const categories = Array.isArray(summary.categories) ? summary.categories : [];
+  const metric = dom.categoryMetric.value;
+  const byCount = metric === "completed_orders";
+  const categories = Array.isArray(summary.categories) ? [...summary.categories] : [];
+  // 接口已经按成交额降序，切到订单数时同步更新图例顺序、表格和占比。
+  if (byCount) categories.sort((a, b) => b.completed_orders - a.completed_orders);
+  (byCount ? dom.sortOrders : dom.sortTurnover).setAttribute("aria-sort", "descending");
+  (byCount ? dom.sortTurnover : dom.sortOrders).removeAttribute("aria-sort");
   const campuses = Array.isArray(summary.campuses) ? summary.campuses : [];
   renderGroupTable(dom.categoryBody, categories, "category_name");
   renderGroupTable(dom.campusBody, campuses, "campus");
   dom.breakdownFallback.hidden = true;
-  const metric = dom.categoryMetric.value;
-  const label = metric === "turnover" ? "成交额" : "完成订单数";
+  const label = byCount ? "完成订单数" : "成交额";
   dom.categoryChart.setAttribute("aria-label", `按分类展示${label}占比，${categories.length}个分类，完整数据见分类成交明细表。`);
   showBreakdownChart(dom.categoryChart, {
     tooltip: { trigger: "item", renderMode: "richText", confine: true,
-      formatter: (item) => `${item.name}\n${label}：${metric === "turnover" ? formatAmount(item.value) : `${item.value} 笔`}\n占比：${item.percent}%` },
-    legend: { type: "scroll", bottom: 0, textStyle: { color: "#66736c" } },
-    series: [{ name: label, type: "pie", radius: ["42%", "65%"], center: ["50%", "44%"],
+      formatter: (item) => `${item.name}\n${label}：${byCount ? `${item.value} 笔` : formatAmount(item.data.amount)}\n占比：${item.data.share}` },
+    legend: { type: "scroll", selectedMode: false, bottom: 0, textStyle: { color: "#66736c" } },
+    media: [
+      { query: { maxWidth: 340 }, option: { series: [{
+        radius: ["31%", "48%"], label: { alignTo: "edge", edgeDistance: 4 },
+        labelLine: { length: 4, length2: 4 },
+      }] } },
+      { option: { series: [{
+        radius: ["42%", "65%"], label: { alignTo: "none" }, labelLine: { length: 15, length2: 15 },
+      }] } },
+    ],
+    series: [{ name: label, type: "pie", center: ["50%", "44%"],
       avoidLabelOverlap: true, stillShowZeroSum: false,
-      label: { formatter: "{b}\n{d}%", fontSize: 11, overflow: "truncate", width: 82 },
-      data: categories.map((item) => ({ name: item.category_name, value: Number(item[metric] ?? 0) })),
+      label: { formatter: (item) => `${item.name}\n${item.data.share}`, fontSize: 11, overflow: "truncate" },
+      data: categories.map((item) => ({
+        name: item.category_name, value: Number(item[metric] ?? 0), amount: item.turnover,
+        share: `${Number(byCount ? item.count_share : item.turnover_share).toFixed(2)}%`,
+      })),
     }],
   }, !categories.length || categories.every((item) => Number(item[metric]) === 0),
   categories.length ? "本区间成交额为零" : "暂无已完成交易");
@@ -436,8 +488,9 @@ function renderBreakdowns(summary) {
   showBreakdownChart(dom.campusChart, {
     tooltip: { trigger: "axis", renderMode: "richText", confine: true },
     legend: { top: 0, data: ["完成订单数", "成交额（元）"] },
-    grid: { left: 42, right: 60, top: 58, bottom: 38 },
-    xAxis: { type: "category", data: campuses.map((item) => item.campus), axisLabel: { fontSize: 11, interval: 0 } },
+    grid: { left: 34, right: 56, top: 58, bottom: 56 },
+    xAxis: { type: "category", data: campuses.map((item) => item.campus),
+      axisLabel: { fontSize: 11, interval: 0, rotate: campuses.length > 3 ? 38 : 0 } },
     yAxis: [{ type: "value", name: "订单数", minInterval: 1 }, { type: "value", name: "成交额（元）", splitLine: { show: false } }],
     series: [
       { name: "完成订单数", type: "bar", barMaxWidth: 25, data: campuses.map((item) => Number(item.completed_orders)) },
@@ -450,15 +503,9 @@ async function loadStatistics({ initial = false } = {}) {
   const range = readRange();
   if (range.error) {
     showFilterError(range.error);
-    if (initial) {
-      showFatal({
-        title: "统计日期不正确",
-        message: range.error,
-        primaryHref: "/",
-        primaryLabel: "返回集市",
-        retry: true,
-      });
-    }
+    // 打开过长区间的书签时允许直接修正日期，避免重新加载同一个无效地址。
+    if (initial) setView("view");
+    updateQueryStatus();
     return;
   }
 
@@ -498,22 +545,17 @@ async function loadStatistics({ initial = false } = {}) {
       return;
     }
     if (error?.code === "STUDENT_VERIFICATION_REQUIRED") {
-      if (initial) {
-        showFatal({
-          title: "需要完成校园认证",
-          message:
-            error.message || "完成校园邮箱认证后才能查看交易统计。",
-          primaryHref: verifyUrl(),
-          primaryLabel: "去完成认证",
-          secondary: {
-            href: tradeUrl("/trade/orders.html"),
-            label: "返回我的订单",
-          },
-          retry: true,
-        });
-      } else {
-        showFilterError("当前账号尚未完成校园邮箱认证，暂时无法查看统计。");
-      }
+      showFatal({
+        title: "需要完成校园认证",
+        message: error.message || "完成校园认证后才能查看交易统计。",
+        primaryHref: verifyUrl(),
+        primaryLabel: "去完成认证",
+        secondary: {
+          href: tradeUrl("/trade/orders.html"),
+          label: "返回我的订单",
+        },
+        retry: true,
+      });
       return;
     }
     if (initial) {
@@ -572,6 +614,7 @@ function bindEvents() {
   for (const input of [dom.startDate, dom.endDate]) {
     input.addEventListener("input", () => {
       showFilterError("");
+      updateQueryStatus();
     });
   }
 

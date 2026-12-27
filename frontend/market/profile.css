@@ -55,6 +55,39 @@ main { max-width: 1030px; }
 .shortcuts a:hover, .identity a:hover { color: var(--green); text-decoration: underline; }
 .settings > .panel + .panel { margin-top: 20px; }
 .settings h2, summary { font-size: 21px; font-weight: 700; }
+#refresh-worklist { color: var(--green); font-size: 14px; padding: 8px 0; }
+#refresh-worklist:hover, #worklist-order:hover strong { text-decoration: underline; }
+#worklist-links {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+#worklist-links a {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-radius: 10px;
+  color: var(--green);
+  background: #f0f6ed;
+  font-size: 14px;
+}
+#worklist-links a:hover { background: #e3efde; }
+#worklist-links strong { font-size: 21px; font-variant-numeric: tabular-nums; }
+#worklist-order {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 10px;
+  align-items: center;
+  margin-top: 14px;
+}
+#worklist-item { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#worklist-order span { font-size: 14px; color: var(--green); }
+#worklist-hint { grid-column: 1 / -1; }
+#worklist-note { margin: 8px 0 0; }
 summary { cursor: pointer; }
 summary::marker { color: var(--green); }
 .settings .fields .row { flex-wrap: wrap; }
@@ -64,7 +97,9 @@ output[data-ok="true"] { color: var(--green); }
 @media (max-width: 740px) {
   .account-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .account-heading { margin-bottom: 16px; }
-  .settings > .panel + .panel { margin-top: 16px; }
+  .settings { display: contents; }
+  .worklist { order: -1; }
+  .settings > .panel + .panel { margin-top: 0; }
   .settings .pair { grid-template-columns: minmax(0, 1fr); }
   .identity { padding: 22px 16px 12px; background: linear-gradient(#e3efde 70px, white 70px); }
   .avatar-controls { margin-top: 12px; }

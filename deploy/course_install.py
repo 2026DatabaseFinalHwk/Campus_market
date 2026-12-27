@@ -2,8 +2,8 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -108,7 +108,101 @@ def retire(db, batch):
         raise
 
 
-def run(operation, stage):
+RELEASE_OPS = ("check-update", "update", "rollback")
+
+
+def backup_site(name):
+    if not name or not re.fullmatch(r"\.cm-previous-[a-z0-9_]{8}", name):
+        raise ValueError("请使用上次切换时输出的备份名，不要传入路径")
+    folder = LIVE.parent / name
+    if (folder.is_symlink() or not folder.is_dir() or (folder / "site").is_symlink()
+            or (os.name == "posix" and (folder.stat().st_uid != os.geteuid() or folder.stat().st_mode & 0o077))):
+        raise ValueError("找不到由部署脚本保存的私有备份目录")
+    return folder / "site"
+
+
+def validate_site(site):
+    uploads = site / "instance"
+    if (site.is_symlink() or not site.is_dir() or not uploads.is_symlink()
+            or uploads.resolve(strict=True) != (FROM / "instance").resolve(strict=True)):
+        raise ValueError("运行目录或共享上传目录不匹配，停止切换")
+    for name in ("backend/course_server.py", "frontend/index.html", "frontend/market/products.js",
+                 "database/check_marketplace.sql"):
+        if not (site / name).is_file():
+            raise ValueError(f"部署目录缺少文件 {name}")
+
+
+def verify_served(site):
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    for name in ("index.html", "market/products.js"):
+        with opener.open("http://127.0.0.1:5000/" + name, timeout=5) as response:
+            if response.read() != (site / "frontend" / name).read_bytes():
+                raise RuntimeError("本机实际响应与部署目录中的页面不一致")
+
+
+def switch_release(candidate):
+    # 两次改名均在 /opt 内完成。失败时旧代码仍位于 LIVE 或独立备份，不在临时目录。
+    folder = Path(tempfile.mkdtemp(dir=LIVE.parent, prefix=".cm-previous-"))
+    previous = folder / "site"
+    print("旧版备份名", folder.name, flush=True)
+    try:
+        system("stop", UNIT)
+        LIVE.rename(previous)
+        candidate.rename(LIVE)
+        system("start", UNIT)
+        count = ready()
+        verify_served(LIVE)
+    except BaseException:
+        if previous.exists():
+            if LIVE.exists():
+                system("stop", UNIT)
+                LIVE.rename(candidate)
+            previous.rename(LIVE)
+        system("start", UNIT)
+        ready()
+        verify_served(LIVE)
+        print("已恢复原版本并通过健康检查。")
+        raise
+    print("切换完成，当前公开商品数", count)
+    return folder.name
+
+
+def update_pilot(operation, candidate, ids, config):
+    from backend.__main__ import check_database
+    from backend.app import create_app
+    if (not DROP.is_file() or DROP.read_text() != make_drop(ids)
+            or any((DROP.parent / name).exists() for name in ("zzz-campus-mail.conf", "zzz-campus-sysu.conf"))):
+        raise ValueError("当前配置与独立内测站不一致，未切换登录策略和代码")
+    active_dir = subprocess.check_output(
+        ["systemctl", "show", UNIT, "-p", "WorkingDirectory", "--value"], text=True, timeout=10
+    ).strip()
+    if active_dir != str(LIVE):
+        raise ValueError("服务正在使用其他工作目录，未切换代码")
+    system("is-active", "--quiet", UNIT)
+    validate_site(LIVE)
+    validate_site(candidate)
+    ready()
+    verify_served(LIVE)
+    # 先用候选包创建无后台线程的应用，验证实际库上的公开只读请求。
+    if operation != "rollback":
+        if not (candidate / "database/reconcile_wallets.sql").is_file():
+            raise ValueError("候选包缺少核账查询")
+        pilot_config = dict(config, PILOT_IDS=ids)
+        check_database(pilot_config)
+        client = create_app(pilot_config).test_client()
+        if client.get("/api/auth/options").get_json() != {"demo": False, "pilot": True}:
+            raise ValueError("候选版本登录策略不同")
+        result = client.get("/api/products?page_size=1&view=card")
+        if result.status_code != 200 or "total" not in result.get_json():
+            raise RuntimeError("候选版本商品查询失败，未切换代码")
+    if operation == "check-update":
+        print("UPDATE CHECK OK，未停服、未修改数据。")
+        return
+    backup = switch_release(candidate)
+    print(f"PILOT READY，回退此切换可用 rollback --backup {backup}")
+
+
+def run(operation, stage, backup=None):
     from dotenv import dotenv_values
     from backend.course_setup import preflight, new_hashes, provision, verify_manifest
     from backend.db import connect
@@ -124,6 +218,14 @@ def run(operation, stage):
         cur.execute("SELECT GET_LOCK('campus_market.course_setup',5) AS locked")
         if cur.fetchone()["locked"] != 1:
             raise RuntimeError("已有一个安装程序在运行")
+        if operation in RELEASE_OPS:
+            if not STATE.is_file() or STATE.with_suffix(".pending").exists():
+                raise ValueError("缺少完整的内测批次记录，禁止通过更新操作创建账号或导入商品")
+            batch = json.loads(STATE.read_text(encoding="utf-8"))
+            verify_manifest(cur, batch)
+            candidate = backup_site(backup) if operation == "rollback" else stage
+            update_pilot(operation, candidate, batch["accounts"], config)
+            return
         if STATE.exists():
             batch = json.loads(STATE.read_text(encoding="utf-8"))
             verify_manifest(cur, batch)
@@ -199,8 +301,11 @@ def run(operation, stage):
 
 def main():
     parser = argparse.ArgumentParser(description="校园集市内测版。保留原 Git 目录，共享原库与上传目录。")
-    parser.add_argument("operation", choices=("check", "install", "retire"), nargs="?", default="check")
+    parser.add_argument("operation", choices=("check", "install", "retire", *RELEASE_OPS), nargs="?", default="check")
+    parser.add_argument("--backup", help="仅 rollback 使用，传入切换时输出的备份名")
     args = parser.parse_args()
+    if (args.operation == "rollback") != (args.backup is not None):
+        parser.error("仅 rollback 操作需指定 --backup")
     if sys.platform != "linux" or os.geteuid() != 0:
         raise ValueError("请使用 ECS Ubuntu 的 root 终端运行此安装包")
     if not (FROM/".venv/bin/python").is_file() or not (FROM/"instance").is_dir():
@@ -219,7 +324,13 @@ def main():
         extract(Path(sys.argv[0]), stage)
         (stage/"instance").symlink_to(FROM/"instance", target_is_directory=True)
         sys.path.insert(0, str(stage))
-        run(args.operation, stage)
+        if args.operation in RELEASE_OPS:
+            import fcntl
+            with open("/run/lock/campus-market-mail.lock", "a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                run(args.operation, stage, args.backup)
+        else:
+            run(args.operation, stage)
 
 
 if __name__ == "__main__":

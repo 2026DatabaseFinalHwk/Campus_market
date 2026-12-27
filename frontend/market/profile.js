@@ -3,7 +3,7 @@ import { canTrade } from "../shared/account.js";
 import { renderNav } from "../shared/nav.js";
 import { campuses } from "./campuses.js";
 import { preparePhoto } from "./image-files.js";
-import { verification } from "./service.js";
+import { mock, verification } from "./service.js";
 
 const $ = (id) => document.getElementById(id);
 const profilePath = "/market/profile.html?api_mode=live";
@@ -17,7 +17,6 @@ let user;
 let busy = false;
 
 for (const name of campuses.keys()) details.elements.campus.add(new Option(name, name));
-$("verification").href = "/market/verify.html?api_mode=live&return_to=" + encodeURIComponent(profilePath);
 
 function message(id, text, ok = false) {
   $(id).dataset.ok = String(ok);
@@ -58,8 +57,17 @@ function renderIdentity() {
   password.closest("details").hidden = schoolLogin;
   $("sso-note").hidden = !schoolLogin;
   $("logout").textContent = schoolLogin ? "退出集市" : "退出登录";
-  $("verification").textContent = canTrade(user) || ((user.email_registration || user.sysu_sso) && user.role === "admin")
-    ? verification(user) : user.email_registration ? "验证校园邮箱" : "去认证";
+  const admin = user.role === "admin";
+  $("my-shortcuts").hidden = admin;
+  $("admin-shortcuts").hidden = !admin;
+  $("worklist-title").textContent = admin ? "管理待办" : "交易待办";
+  if (admin) {
+    $("verification").removeAttribute("href");
+    $("verification").textContent = "管理员账号";
+  } else {
+    $("verification").href = "/market/verify.html?api_mode=live&return_to=" + encodeURIComponent(profilePath);
+    $("verification").textContent = canTrade(user) ? verification(user) : user.email_registration ? "验证校园邮箱" : "去认证";
+  }
   $("initial").textContent = Array.from(user.nickname)[0] || "我";
   $("initial").hidden = false;
   avatar.hidden = true;
@@ -167,6 +175,75 @@ $("logout").onclick = () => submit("avatar-note", async () => {
   location.replace("/?api_mode=live");
 });
 
+function countLink(label, count, target) {
+  const link = document.createElement("a");
+  const number = document.createElement("strong");
+  link.href = target;
+  number.textContent = count;
+  link.append(label, number);
+  return link;
+}
+
+function orderHint(order) {
+  if (order.phase === "dispute") return "争议处理中，可在订单中补充说明";
+  if (order.phase === "history") return "历史订单，暂无冻结款项";
+  if (order.phase === "expired") return order.delivered ? "已到期，等待系统转交管理员" : "已到期，请勿继续交付";
+  const hint = order.delivered
+    ? (order.side === "buyer" ? "请核实收货情况" : "等待买家确认收货")
+    : (order.side === "buyer" ? "当面验收后再确认收货" : "面交后请标记交付");
+  if (!order.expires_at) return hint;
+  const deadline = new Date(order.expires_at).toLocaleString("zh-CN", {
+    timeZone: "Asia/Shanghai", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false,
+  });
+  return hint + " · " + deadline + " 截止（北京时间）";
+}
+
+// 待办只在进入页面或手动刷新时更新，不随导航未读数轮询。
+let readingWorklist = false;
+async function loadWorklist() {
+  if (readingWorklist || !user) return;
+  readingWorklist = true;
+  const button = $("refresh-worklist");
+  const links = $("worklist-links");
+  const item = $("worklist-order");
+  const note = $("worklist-note");
+  button.disabled = true;
+  button.textContent = "读取中…";
+  try {
+    const result = await request("/api/me/worklist");
+    if (!user) return;
+    const admin = user.role === "admin";
+    if (result.user_id !== user.user_id || admin !== ("disputes" in result)) return location.reload();
+    const cases = "/trade/cases.html?api_mode=live&status=open&kind=";
+    links.replaceChildren(...(admin ? [
+      countLink("待处理争议", result.disputes, cases + "dispute"),
+      countLink("待处理举报", result.reports, cases + "report"),
+    ] : [
+      countLink("买入进行中", result.buying, orders + "&status=pending&side=buyer"),
+      countLink("卖出进行中", result.selling, orders + "&status=pending&side=seller"),
+    ]));
+    links.hidden = false;
+    const order = result.order;
+    item.hidden = !order;
+    if (order) {
+      const params = new URLSearchParams({ api_mode: "live", order_id: order.order_id, side: order.side, status: "pending" });
+      item.href = "/trade/order.html?" + params;
+      $("worklist-item").textContent = (order.side === "buyer" ? "买入" : "卖出") + " #" + order.order_id + " · " + order.product_title;
+      $("worklist-hint").textContent = orderHint(order);
+    }
+    note.hidden = true;
+  } catch (error) {
+    links.hidden = item.hidden = true;
+    note.hidden = false;
+    showError(error, "worklist-note");
+  } finally {
+    readingWorklist = false;
+    button.disabled = busy;
+    button.textContent = "刷新待办";
+  }
+}
+$("refresh-worklist").onclick = loadWorklist;
+
 let reportPage = 1;
 let readingReports = false;
 async function loadReports(page) {
@@ -219,6 +296,7 @@ async function start() {
     renderProfile(await request("/api/me"));
     $("loading").hidden = true;
     $("account").hidden = false;
+    loadWorklist();
     if (location.hash === "#reports") {
       $("reports").open = true;
       $("reports").scrollIntoView({ block: "start" });
@@ -231,4 +309,5 @@ async function start() {
 window.addEventListener("pageshow", (event) => {
   if (event.persisted) location.reload();
 });
-start();
+if (mock) location.replace("/market/mine.html?api_mode=mock");
+else start();

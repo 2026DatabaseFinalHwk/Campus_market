@@ -225,7 +225,7 @@ function orderActionLink(order) {
     page: state.page > 1 ? state.page : undefined,
   });
 
-  if (order.status === "pending") {
+  if (order.status === "pending" && order.payment_status === "held") {
     let action = "安排交付";
     if (order.dispute?.status === "open") action = "查看争议";
     else if (order.expiry_due) action = "查看进度";
@@ -322,7 +322,9 @@ function createOrderCard(order) {
   );
   if (order.status === "pending") {
     let hint;
-    if (order.dispute?.status === "open") {
+    if (order.payment_status !== "held") {
+      hint = "历史订单，暂无冻结款项";
+    } else if (order.dispute?.status === "open") {
       hint = "款项继续冻结，双方可补充说明";
     } else if (order.delivered_at) {
       hint = order.expiry_due

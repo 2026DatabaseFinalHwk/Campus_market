@@ -32,6 +32,7 @@ const groups = {
     name: "操作记录", hint: "记录编号、处理原因或管理员昵称",
     filters: Object.fromEntries(Object.entries(actions).map(([key, [name]]) => [key, name])),
   },
+  reconciliation: { name: "资金核账" },
 };
 
 const params = new URLSearchParams(location.search);
@@ -66,6 +67,11 @@ function setup() {
   el("sections").innerHTML = Object.entries(groups).map(([key, item]) =>
     `<a href="${url(key)}" ${key === tab ? 'aria-current="page"' : ""}>${item.name}</a>`,
   ).join("");
+  if (tab === "reconciliation") {
+    el("tab").form.hidden = true;
+    el("count").parentElement.hidden = true;
+    return;
+  }
   el("tab").value = tab;
   el("keyword").value = q;
   el("keyword").placeholder = group.hint;
@@ -171,7 +177,43 @@ function begin(kind, row) {
   dialog.showModal();
 }
 
+async function reconcile() {
+  const report = await request("/api/admin/reconciliation");
+  const status = !report.balanced ? "核账发现差异" : report.unlinked_orders ? "有订单待核实" : "模拟资金账实相符";
+  const metrics = [
+    ["累计充值", report.issued], ["可用余额", report.available],
+    ["冻结余额", report.frozen], ["收支差额", report.difference],
+  ];
+  const followUp = (section, key, id) => id ? link(section, { [key]: id }, "查看首条记录") : "";
+  const auditRow = (title, text, count, target) => record(
+    title, esc(text), "", count ? count + " 条待核实" : "一致", Boolean(count), target,
+  );
+  el("records").innerHTML = `
+    <div class="audit">
+      <div class="audit-head">
+        <div><h2>${status}</h2><p>${esc(formatDateTime(report.checked_at))} · 全部模拟钱包</p></div>
+        <a class="button button--ghost button--sm" href="${url(tab)}">重新核账</a>
+      </div>
+      <dl class="audit-numbers">
+        ${metrics.map(([title, amount], i) => `
+          <div class="${i === 3 && amount !== "0.00" ? "discrepancy" : ""}">
+            <dt>${title}</dt><dd>${esc(formatAmount(amount))}</dd>
+          </div>`).join("")}
+      </dl>
+      <p>差额 = 累计充值 − 可用余额 − 冻结余额。交易只在钱包间转账，退款会解冻买家余额。</p>
+    </div>
+    ${auditRow("逐户余额", `按 ${report.entries_checked} 条流水复算 ${report.users_checked} 个账号，逐户比对冻结额与待结算款（合计 ${formatAmount(report.held)}）。`,
+      report.wallet_errors, followUp("users", "user_id", report.first_user_id))}
+    ${auditRow("订单与支付", `核对 ${report.payments_checked} 笔支付的买卖双方、金额、订单状态及对应流水。`,
+      report.payment_errors, followUp("orders", "order_id", report.first_order_id))}
+    ${report.unlinked_orders ? auditRow("未关联支付的订单", "可能包含启用钱包前的历史订单，未计入支付核对。请逐笔确认。",
+      report.unlinked_orders, followUp("orders", "order_id", report.first_unlinked_id)) : ""}`;
+  el("notice").hidden = true;
+  el("editor").hidden = false;
+}
+
 async function refresh() {
+  if (tab === "reconciliation") return reconcile();
   const query = { q, status, ...scope, page, page_size: pageSize };
   const { items, total } = await request("/api/admin/" + tab, { query });
   const last = Math.max(1, Math.ceil(total / pageSize));

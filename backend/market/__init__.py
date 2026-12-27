@@ -6,7 +6,7 @@ from pymysql.err import IntegrityError
 from .. import pilot
 from ..auth import current_user, require_new_trade, require_user
 from ..common import ApiError, body, money, page_result, pagination, positive_id, timestamp
-from ..db import get_db
+from ..db import get_db, read_snapshot
 from .validation import CAMPUSES, price_bound, product_fields
 
 market_bp = Blueprint("market", __name__)
@@ -20,15 +20,16 @@ def categories():
     return page_result(items, len(items), 1, len(items) or 1)
 
 
-_FIELDS = """
-    p.product_id, p.seller_id, p.category_id, p.title, p.description, p.campus,
+_CARD_FIELDS = """
+    p.product_id, p.seller_id, p.category_id, p.title, p.campus,
     p.listing_tag, p.price, p.status, p.created_at, p.updated_at,
-    p.item_condition, p.original_price, p.negotiable, p.meetup_location,
+    p.item_condition, p.original_price, p.negotiable,
     p.moderation_reason, u.is_suspended AS seller_suspended, u.role AS seller_role,
     u.username AS seller_username, u.is_verified AS seller_verified, u.verification_method AS seller_method,
     EXISTS(SELECT 1 FROM favorites f
            WHERE f.product_id=p.product_id AND f.user_id=%s) AS is_favorite
 """
+_FIELDS = _CARD_FIELDS + ", p.description, p.meetup_location"
 
 
 def _product(row, user_id):
@@ -57,6 +58,14 @@ def _product(row, user_id):
     return row
 
 
+def _public_listings():
+    clause = """FROM products p JOIN users u ON u.user_id=p.seller_id
+                WHERE p.status='on_sale' AND p.moderation_reason IS NULL AND u.is_suspended=0"""
+    if current_app.config["DEMO_VERIFICATION"]:
+        clause += " AND u.role<>'admin'"
+    return clause
+
+
 def _market_query():
     order = {
         "latest": "p.created_at DESC, p.product_id DESC",
@@ -65,10 +74,7 @@ def _market_query():
     }.get(request.args.get("sort", "latest"))
     if not order:
         raise ApiError(400, "INVALID_SORT", "请选择最新发布、价格从低到高或从高到低")
-    clause = """FROM products p JOIN users u ON u.user_id=p.seller_id
-                WHERE p.status='on_sale' AND p.moderation_reason IS NULL AND u.is_suspended=0"""
-    if current_app.config["DEMO_VERIFICATION"]:
-        clause += " AND u.role<>'admin'"
+    clause = _public_listings()
     args = []
     if "category_id" in request.args:
         category = request.args["category_id"]
@@ -102,6 +108,25 @@ def _market_query():
     return clause, args, order
 
 
+def _page_keys(source, clause, order):
+    # 列表由商品驱动，允许 MySQL 沿在售时间、价格或校区索引读够一页即停。
+    # 只固定集市分页的连接顺序，精确计数及收藏列表仍由优化器选择驱动表。
+    select = "SELECT STRAIGHT_JOIN" if source == "market" else "SELECT"
+    sort_time = "fav.created_at" if source == "favorites" else "p.created_at"
+    return (f"{select} p.product_id, {sort_time} AS sort_time {clause} "
+            f"ORDER BY {order} LIMIT %s OFFSET %s")
+
+
+def _cards_sql(fields, keys, page_order):
+    return f"""SELECT {fields},
+                  (SELECT i.image_url FROM product_images i WHERE i.product_id=p.product_id
+                   ORDER BY i.sort_order, i.image_id LIMIT 1) AS image_url
+              FROM ({keys}) selected
+              JOIN products p ON p.product_id=selected.product_id
+              JOIN users u ON u.user_id=p.seller_id
+              ORDER BY {page_order}"""
+
+
 def _list(source):
     user = current_user() if source == "market" else require_user()
     user_id = user["user_id"] if user else None
@@ -119,16 +144,23 @@ def _list(source):
     else:
         clause, args, order = _market_query()
 
-    # 列表只取一张封面，避免多图商品展开为多行，导致分页数量不准。
-    sql = f"""SELECT {_FIELDS},
-                  (SELECT i.image_url FROM product_images i WHERE i.product_id=p.product_id
-                   ORDER BY i.sort_order, i.image_id LIMIT 1) AS image_url
-              {clause} ORDER BY {order} LIMIT %s OFFSET %s"""
-    with get_db().cursor() as cur:
-        cur.execute("SELECT COUNT(*) AS total " + clause, args)
-        total = cur.fetchone()["total"]
-        cur.execute(sql, [user_id, *args, size, (page - 1) * size])
-        items = [_product(row, user_id) for row in cur.fetchall()]
+    # LIMIT 先限定本页商品编号，再读取长描述和封面，避免大字段参与深分页排序。
+    # 收藏的排序时间来自 fav，外层保留相同的次序以及同秒发布时的编号裁决。
+    page_order = order.replace("fav.created_at", "selected.sort_time")
+    # 列表卡片不传长正文和面交地点，原接口和详情仍保留完整字段。
+    fields = _CARD_FIELDS if request.args.get("view") == "card" else _FIELDS
+    sql = _cards_sql(fields, _page_keys(source, clause, order), page_order)
+    offset = (page - 1) * size
+    with read_snapshot() as cur:
+        cur.execute(sql, [user_id, *args, size + 1, offset])
+        rows = cur.fetchall()
+        # 最后一页可以直接推导总数。越界的空页仍需查真实总数。
+        if len(rows) <= size and (rows or not offset):
+            total = offset + len(rows)
+        else:
+            cur.execute("SELECT COUNT(*) AS total " + clause, args)
+            total = cur.fetchone()["total"]
+    items = [_product(row, user_id) for row in rows[:size]]
     return page_result(items, total, page, size)
 
 
@@ -195,11 +227,30 @@ def _detail(cur, product_id, user_id):
     return product
 
 
+def _related(cur, product, user_id):
+    # 只在同类在售商品中挑选。旧商品未填校区时 IF(NULL, 1, 0) 同样排在普通组。
+    clause = _public_listings() + " AND p.category_id=%s AND p.product_id<>%s"
+    args = [product["campus"], product["category_id"], product["product_id"]]
+    if user_id is not None:
+        clause += " AND p.seller_id<>%s"
+        args.append(user_id)
+    order = "local_rank DESC, p.created_at DESC, p.product_id DESC"
+    keys = f"""SELECT p.product_id, IF(p.campus=%s, 1, 0) AS local_rank
+               {clause} ORDER BY {order} LIMIT 4"""
+    cur.execute(_cards_sql(_CARD_FIELDS, keys, order), [user_id, *args])
+    cards = [_product(row, user_id) for row in cur.fetchall()]
+    return [card for card in cards if card["can_purchase"]]
+
+
 @market_bp.get("/products/<int:product_id>")
 def detail(product_id):
     user = current_user()
-    with get_db().cursor() as cur:
-        return _detail(cur, positive_id(product_id), user["user_id"] if user else None)
+    user_id = user["user_id"] if user else None
+    with read_snapshot() as cur:
+        product = _detail(cur, positive_id(product_id), user_id)
+        if request.args.get("include") == "related":
+            product["related"] = _related(cur, product, user_id)
+        return product
 
 
 @market_bp.post("/products")

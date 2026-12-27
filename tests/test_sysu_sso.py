@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from backend.app import create_app
 from backend import sysu_sso as sso
+from backend.sysu_check import create_check_app
 
 ORIGIN = "https://market.example.test"
 STUDENT = {"id": "test", "attributes": {"campusId": "001", "identity": "学生", "umsStatus": "在读"}}
@@ -160,6 +161,52 @@ class Login(unittest.TestCase):
         pending = create_app(dict(TESTING=True, SYSU_SSO="pending")).test_client()
         self.assertEqual(params(pending.get(sso.LOGIN, base_url=ORIGIN))["sso_error"], ["unavailable"])
         self.profile.assert_not_called()
+
+
+class TestEndpoint(unittest.TestCase):
+    def setUp(self):
+        self.config = replace(provider(), environment="test")
+        self.client = create_check_app(self.config).test_client()
+
+    def test_isolated(self):
+        with self.assertRaises(ValueError):
+            create_check_app(provider())
+        self.assertEqual(self.client.get("/", base_url="https://other.example.test").status_code, 400)
+        for path in ("/api/me", "/api/register", "/api/products", "/api/auth/options"):
+            self.assertEqual(self.client.get(path, base_url=ORIGIN).status_code, 404)
+
+    @patch("backend.db.connect", side_effect=AssertionError("unexpected database connection"))
+    @patch.object(sso.Provider, "profile")
+    def test_no_profile_or_token_in_report(self, profile, database):
+        attrs = dict(STUDENT["attributes"], campusId="SYNTHETIC00022")
+        for record, expected in [
+            ({"id": "PRIVATE_NETID", "attributes": attrs}, "已收到所需字段"),
+            ({"id": "PRIVATE_NETID"}, "campusId、identity、umsStatus"),
+            ({"id": "PRIVATE_NETID", "attributes": dict(attrs, identity="教职工")}, "与预期不一致"),
+            ({"id": "PRIVATE_NETID", "attributes": dict(attrs, umsStatus=["在读", "毕业"])}, "无法识别的字段　umsStatus"),
+        ]:
+            profile.return_value = record
+            start = self.client.get(sso.LOGIN, base_url=ORIGIN)
+            self.assertEqual(urlsplit(start.location).hostname, "iamssso.sysu.edu.cn")
+            self.assertIn("__Host-cm-sysu-check=", start.headers["Set-Cookie"])
+            query = {"state": params(start)["state"][0], "code": "AUTH_CODE_TEST"}
+            done = self.client.get(sso.CALLBACK, base_url=ORIGIN, query_string=query)
+            self.assertEqual((done.status_code, done.location), (303, "/"))
+            self.assertEqual(done.headers["Referrer-Policy"], "no-referrer")
+            self.assertEqual(done.headers["Cache-Control"], "no-store")
+            cookie = done.headers["Set-Cookie"].split(";", 1)[0].split("=", 1)[1]
+            app = self.client.application
+            report = app.session_interface.get_signing_serializer(app).loads(cookie)
+            self.assertEqual(set(report), {"report"})
+            body = self.client.get("/", base_url=ORIGIN).get_data(as_text=True)
+            self.assertIn(expected, body)
+            for value in ("PRIVATE_NETID", "SYNTHETIC00022", "AUTH_CODE_TEST", self.config.client_secret):
+                self.assertNotIn(value, body + str(report))
+            self.assertNotIn(expected, self.client.get("/", base_url=ORIGIN).get_data(as_text=True))
+            self.client.get(sso.CALLBACK, base_url=ORIGIN, query_string=query)
+            self.assertIn("已失效", self.client.get("/", base_url=ORIGIN).get_data(as_text=True))
+        self.assertEqual(profile.call_count, 4)
+        database.assert_not_called()
 
 
 if __name__ == "__main__":
