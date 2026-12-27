@@ -1,5 +1,6 @@
 import { params, productId, mock } from "./service.js";
 import { campuses } from "./campuses.js";
+import { conditions } from "./listing.js";
 
 const paths = { index: "/", mine: "/market/mine.html", favorites: "/market/favorites.html" };
 
@@ -13,6 +14,8 @@ export function listState(source) {
   const live = home && !mock;
   const campus = params.get("campus");
   const sort = params.get("sort");
+  const condition = params.get("item_condition");
+  const free = live && params.get("free") === "1";
   const price = (name) => {
     const value = params.get(name) || "";
     return live && /^\d{1,8}(?:\.\d{1,2})?$/.test(value) ? value : "";
@@ -22,8 +25,11 @@ export function listState(source) {
     q: home ? (params.get("q") || "").trim().slice(0, 120) : "",
     category_id: home ? positive(params.get("category_id")) : "",
     campus: live && campuses.has(campus) ? campus : "",
-    min_price: price("min_price"),
-    max_price: price("max_price"),
+    min_price: free ? "" : price("min_price"),
+    max_price: free ? "" : price("max_price"),
+    item_condition: live && conditions.includes(condition) ? condition : "",
+    negotiable: live && !free && params.get("negotiable") === "1" ? "1" : "",
+    free: free ? "1" : "",
     sort: live && ["price_asc", "price_desc"].includes(sort) ? sort : "",
     page: Number(positive(params.get("page"))) || 1,
   };
@@ -32,17 +38,23 @@ export function listState(source) {
 export function searchFilters(state) {
   if (state.source !== "index") return {};
   const keys = ["q", "category_id"];
-  if (!mock) keys.push("campus", "min_price", "max_price", "sort");
+  if (!mock) keys.push("campus", "min_price", "max_price", "item_condition", "negotiable", "free", "sort");
   return Object.fromEntries(keys.filter((key) => state[key]).map((key) => [key, state[key]]));
 }
 
 // 分类切换和搜索都以表单当前值为准，避免还没点“应用筛选”的条件丢失。
 export function submittedState(state, fields, category = state.category_id) {
+  const free = fields.deal === "free";
   return {
     ...state,
-    ...fields,
     q: fields.q.trim(),
     category_id: category,
+    campus: fields.campus || "",
+    min_price: free ? "" : fields.min_price || "",
+    max_price: free ? "" : fields.max_price || "",
+    item_condition: fields.item_condition || "",
+    free: free ? "1" : "",
+    negotiable: fields.deal === "negotiable" ? "1" : "",
     sort: fields.sort === "latest" ? "" : fields.sort,
     page: 1,
   };

@@ -164,68 +164,10 @@ aside {
   background: var(--green);
   color: #fff;
 }
-.filter-toggle {
-  display: none;
-}
-.catalog-tools {
-  display: grid;
-  grid-template-columns: 156px 1fr 158px auto;
-  align-items: center;
-  gap: 16px;
-  padding: 13px 17px;
-  margin-bottom: 22px;
-  border-radius: 16px;
-  background: #edf3eb;
-  font-size: 14px;
-}
-.catalog-tools input,
-.catalog-tools select {
-  min-width: 0;
-  width: 100%;
-  height: 42px;
-  padding: 0 10px;
-  border-radius: 10px;
-  border: 1px solid #cad9ce;
-  background: white;
-}
-.pickup-filter {
-  position: relative;
-}
-.pickup-filter svg {
-  position: absolute;
-  top: 50%;
-  left: 10px;
-  transform: translateY(-50%);
-  color: var(--green);
-  pointer-events: none;
-}
-.pickup-filter select {
-  padding-left: 34px;
-}
-.price-filter,
-.filter-actions,
 .review-meta {
   display: flex;
   align-items: center;
   gap: 10px;
-}
-.price-filter {
-  white-space: nowrap;
-  min-width: 0;
-}
-.price-filter input {
-  max-width: 120px;
-  text-align: center;
-}
-.filter-actions .btn {
-  padding: 10px 20px;
-}
-.filter-actions a {
-  color: var(--green);
-  padding: 10px 6px;
-}
-.filter-actions a:hover {
-  text-decoration: underline;
 }
 .grid {
   display: grid;
@@ -688,18 +630,6 @@ output:empty {
     padding: 7px 12px;
   }
 }
-@media (max-width: 880px) {
-  .catalog-tools {
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-  }
-  .price-filter {
-    grid-row: 2;
-  }
-  .filter-actions {
-    justify-content: flex-end;
-  }
-}
 @media (max-width: 800px) {
   .grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -724,76 +654,6 @@ output:empty {
   .hero.compact .search {
     width: 100%;
     border: 1px solid #cddbd2;
-  }
-  .filter-toggle {
-    display: flex;
-    width: 100%;
-    justify-content: space-between;
-    align-items: center;
-    gap: 10px;
-    min-height: 44px;
-    padding: 9px 13px;
-    margin-bottom: 14px;
-    border-radius: 14px;
-    background: #edf3eb;
-    color: var(--green);
-    font-size: 13px;
-    text-align: left;
-  }
-  .filter-toggle strong {
-    white-space: nowrap;
-  }
-  .filter-toggle strong::after {
-    content: "";
-    display: inline-block;
-    width: 7px;
-    height: 7px;
-    margin: 0 2px 3px 8px;
-    border: solid currentColor;
-    border-width: 0 1.5px 1.5px 0;
-    transform: rotate(45deg);
-  }
-  .filter-toggle[aria-expanded="true"] strong::after {
-    transform: translateY(3px) rotate(225deg);
-  }
-  .filter-toggle[aria-expanded="true"] {
-    border-radius: 14px 14px 0 0;
-    margin-bottom: 0;
-  }
-  .filter-toggle[aria-expanded="false"] + .catalog-tools {
-    display: none;
-  }
-  .catalog-tools {
-    padding: 0 12px 12px;
-    border-radius: 0 0 14px 14px;
-    gap: 8px;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    margin-bottom: 14px;
-  }
-  .catalog-tools input,
-  .catalog-tools select {
-    font-size: 16px;
-    height: 44px;
-    padding-right: 2px;
-  }
-  .price-filter,
-  .filter-actions {
-    grid-column: 1 / -1;
-    gap: 6px;
-  }
-  .price-filter input {
-    max-width: none;
-    padding-left: 3px;
-  }
-  .price-filter span {
-    font-size: 13px;
-  }
-  .filter-actions .btn {
-    flex: 1;
-    min-height: 44px;
-  }
-  .filter-actions a {
-    padding-inline: 16px;
   }
   main {
     padding: 16px 14px 42px;

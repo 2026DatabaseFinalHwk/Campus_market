@@ -2,7 +2,6 @@ import { renderNav } from "../shared/nav.js";
 import { canTrade, managementOnly } from "../shared/account.js";
 import { api, gate, params, back, mock, tradeLink, here, needsVerification } from "./service.js";
 import { catalog, detail, manage } from "./products.js";
-import { auth, verify, editor } from "./forms.js";
 
 const app = document.querySelector("#app");
 const page = document.body.dataset.page;
@@ -43,10 +42,14 @@ async function run(button, action) {
 
 async function start() {
   try {
-    user = await api("/api/me").catch((error) => {
-      if (error.status !== 401) throw error;
-      return null;
-    });
+    const [account, forms] = await Promise.all([
+      api("/api/me").catch((error) => {
+        if (error.status !== 401) throw error;
+        return null;
+      }),
+      ["login", "verify", "edit"].includes(page) ? import("./forms.js") : {},
+    ]);
+    user = account;
     renderNav(document.querySelector("#cm-nav"), {
       user,
       login: gate("login", page === "login" ? back : here),
@@ -59,9 +62,9 @@ async function start() {
       return location.replace(gate("verify"));
     const context = { app, user, run, toast, page };
     const render = {
-      login: auth,
-      verify,
-      edit: editor,
+      login: forms.auth,
+      verify: forms.verify,
+      edit: forms.editor,
       index: catalog,
       mine: catalog,
       favorites: catalog,

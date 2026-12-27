@@ -48,6 +48,36 @@ test("旧商品未填校区时仍展示推荐，无同校区优先提示", async
   assert.ok(!html.includes("同校区优先"));
 });
 
+test("访客能查看多图和复制独立商品链接，咨询保留登录要求", async t => {
+  const html = await render(t, {
+    ...item, image_urls: ["/uploads/a.jpg", null, "/uploads/b.jpg"],
+    seller_nickname: "卖家 <甲>", negotiable: true,
+  });
+  assert.match(html, /readonly value="https:\/\/market\.example\/market\/product\.html\?product_id=3"/);
+  assert.match(html, /aria-label="查看商品大图"/);
+  assert.match(html, /第 1 张图片" aria-pressed="true"/);
+  assert.match(html, /第 2 张图片" aria-pressed="false"/);
+  assert.doesNotMatch(html, /第 3 张图片/);
+  assert.match(html, /卖家 &lt;甲&gt;/);
+  assert.match(html, /product-actions docked/);
+  assert.match(html, /login\.html\?return_to=%2Fmarket%2Finbox\.html%3Fproduct_id%3D3/);
+  assert.match(html, /咨询与议价/);
+});
+
+test("无图商品不显示大图入口，卖家与非在售商品无买家操作条", async t => {
+  const html = await render(t, { ...item, image_urls: [null, ""] }, { user_id: item.seller_id });
+  assert.match(html, /暂无商品图片/);
+  assert.match(html, /回复咨询/);
+  assert.doesNotMatch(html, /查看商品大图|product-actions docked|去结算/);
+});
+
+test("已售商品兼容单张旧图，能浏览但不能购买", async t => {
+  const html = await render(t, { ...item, status: "sold", image_url: "/uploads/old.jpg" });
+  assert.match(html, /查看商品大图/);
+  assert.match(html, /当前无法购买/);
+  assert.doesNotMatch(html, /选择商品图片|product-actions docked|去结算/);
+});
+
 for (const related of [[], undefined]) {
   test(`推荐${related ? "为空" : "未返回"}时只保留原详情`, async (t) => {
     const html = await render(t, { ...item, related });
