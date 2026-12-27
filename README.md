@@ -10,6 +10,10 @@ A campus second-hand marketplace for our database course project.
 
 [六人分工](#六人分工) · [学生认证](#学生认证) · [并行开发](#并行开发) · [首次建库](#首次建库) · [已有数据库](#已有数据库) · [常见问题](#常见问题) · [接口约定](#接口约定) · [协作流程](#协作流程) · [联调验收](#联调验收)
 
+**逛集市和处理订单**　商品详情按同类、同校区优先展示最多 4 件其他在售商品。个人中心的“交易待办”分别统计买入和卖出中的订单，优先提示即将到期的交易。管理员从“管理待办”进入未处理的争议和举报，或直接进入统计、资金核账页面。
+
+**答辩演示**　用三个独立的浏览器会话分别登录买家、卖家和管理员。买家购买一件商品，管理员从“管理后台 → 资金核账”查看冻结余额。卖家标记已交付、买家确认收货后，再点“重新核账”，核对冻结额和可用余额的变化。进入“交易统计”查看成交额与上一个等长时段的变化。详见[核账口径与索引实验](database/README.md#管理后台资金核账)。
+
 **六人局域网联调**　Windows 主机装好依赖后，在项目根目录运行 `.\Start-LAN.cmd`。全组用浏览器打开同一个地址即可。数据保存在主机的演示库里。[连接、账号及手机验收步骤](backend/README.md#手机访问)
 
 ## 六人分工
@@ -281,7 +285,7 @@ Git 只同步项目文件。切换分支、拉取或回退提交都不会自动�
 | `POST /api/verification/email/confirm` | 提交 `school_email, code`，验证码按字符串传递。成功返回与 `GET /api/me` 相同的对象 |
 | `GET /api/categories` | 获取分类编号和名称 |
 | `POST /api/images` | 已认证用户上传一张 JPEG，直接发送 `image/jpeg` 二进制数据，最多 5 MiB，最长边 1600 像素。成功返回 `201` 和 `image_url`，按展示顺序填入商品的 `image_urls` |
-| `GET /api/products` · `GET /api/products/{id}` | 市场默认展示在售商品，列表可传 `q, category_id, campus, min_price, max_price, sort, page, page_size`。关键词覆盖标题、描述、标签。价格含端点，排序值为 `latest`、`price_asc` 或 `price_desc`。详情含卖家昵称、星级与最近三条已成交评价 `recent_reviews` |
+| `GET /api/products` · `GET /api/products/{id}` | 市场默认展示在售商品，列表可传 `q, category_id, campus, min_price, max_price, sort, page, page_size`。关键词覆盖标题、描述、标签和校区。列表可选 `view=card` 省去描述正文和面交地点，搜索范围不变。价格含端点，排序值为 `latest`、`price_asc` 或 `price_desc`。详情含卖家昵称、星级与最近三条已成交评价 `recent_reviews` |
 | `POST /api/products` · `PATCH /api/products/{id}` | 发布或编辑。发布传 `category_id, title, description, price`，可选 `campus, listing_tag, image_urls, item_condition, original_price, negotiable, meetup_location`。仅卖家可编辑本人商品，普通上下架只允许 `on_sale` 与 `offline` 互转 |
 | `GET /api/me/products` · `GET /api/favorites` | 我的发布、我的收藏，均按登录用户查询 |
 | `POST /api/favorites` · `DELETE /api/favorites/{id}` | 收藏传 `product_id`，取消时路径中的 `id` 为商品编号 |
@@ -298,7 +302,7 @@ Git 只同步项目文件。切换分支、拉取或回退提交都不会自动�
 | --- | --- |
 | `POST /api/orders` | 买家下单并冻结，传 `product_id, expected_price, request_key`，调用 `sp_purchase_product` |
 | `GET /api/orders` · `GET /api/orders/{id}` | 列表传 `side=buyer` 或 `side=seller`。可按 `status=pending/completed/cancelled` 中的一个状态筛选。仅查询本人参与的订单，详情展示成交价、标题和标签快照、状态历史 `timeline`。按下单时保存的校区展示，旧订单缺少快照时才取商品当前校区 |
-| `GET /api/orders/{id}/messages` | 仅订单买卖双方可读。默认取最新 20 条，页内按留言编号升序。使用 `before_id` 读取更早留言，`page_size` 为 1～100。响应含 `items, has_more, order_status` |
+| `GET /api/orders/{id}/messages` | 仅订单买卖双方可读。默认取最新 20 条，页内按留言编号升序。使用 `before_id` 读取更早留言或 `after_id` 读取新增留言，二者互斥。`page_size` 为 1～100，超出时返回匹配的最新一页。响应含 `items, has_more, order_status, delivered_at` |
 | `POST /api/orders/{id}/messages` | 待交付时提交 `content`，长度 1～500 字符，成功返回 `201` 和留言。后端在事务中锁定订单再检查状态，已结束返回 `409` |
 | `POST /api/orders/{id}/complete` | 仅买家确认收货，调用 `sp_complete_order` |
 | `POST /api/orders/{id}/deliver` | 仅卖家标记交付，返回 `delivered_at`。从交付起 48 小时内由买家确认，超时进入争议队列 |
@@ -307,7 +311,7 @@ Git 只同步项目文件。切换分支、拉取或回退提交都不会自动�
 | `POST /api/reviews` | 仅已完成订单的买家，传 `order_id, rating, content`，评分为 1～5 的整数，正文可空，每单一次。调用 `sp_review_order` |
 | `GET /api/wallet` · `GET /api/wallet/transactions` | 查询本人可用和冻结余额、分页流水。流水读 `v_wallet_ledger` 并按当前用户过滤，充值的 `order_id` 为空 |
 | `POST /api/admin/recharge` | 仅管理员为其他用户充值，传 `user_id, amount, request_key, remark`，金额大于零，调用 `sp_admin_top_up` |
-| `GET /api/admin/statistics` | 仅管理员为其他用户充值，传 `start_date, end_date`（含首尾日期），按完成日期统计 `completed_orders, turnover`。汇总已完成订单的 `deal_price`，排除充值与取消 |
+| `GET /api/admin/reconciliation` | 管理员按需核对模拟资金总额、逐户余额和订单支付，返回差额、异常数量及首个异常编号。未关联支付的订单单列 |
 
 - 钱包返回 `available_balance, frozen_balance`。充值额外返回 `transaction_id, user_id`。流水条目包含 `kind, order_id, available_delta, frozen_delta, available_after, frozen_after, created_at`。
 - 订单详情至少返回 `order_id, product_id, product_title, product_tag_snapshot, deal_price, status, payment_status`。`status` 表示订单状态，`payment_status` 表示支付状态。确认、取消和下单返回相同的三个字段，见下文示例。
@@ -331,7 +335,7 @@ Git 只同步项目文件。切换分支、拉取或回退提交都不会自动�
 | `GET /api/admin/cases` · `POST /api/admin/cases/{kind}/{id}/resolve` | 按 `kind=dispute/report`、`status=open/resolved` 筛选。提交 `action, resolution`。交付前可退款或驳回，交付后可退款或结算。举报可下架、隐藏或驳回。动作分别为 `refund`、`dismiss`、`settle`、`takedown`、`hide`。当事管理员须回避 |
 | `GET /api/admin/users` · `products` · `orders` · `actions` | 管理员查询四个列表，支持关键词和分页。管理员代取消未申报交付且无争议的订单用原取消接口并附 `reason` |
 | `POST /api/admin/users/{id}/suspend` 或 `resume` · `POST /api/admin/products/{id}/takedown` 或 `release` | 必须填写 `reason`，后台保留操作记录 |
-| `GET /api/admin/statistics` | `start_date, end_date` 均包含，按北京时间最多 366 天。返回总量及 `daily, categories, campuses`，无成交的日期补零，按已完成订单统计 |
+| `GET /api/admin/statistics` | `start_date, end_date` 均包含，按北京时间最多 366 天。仅管理员可查。按完成日期返回成交统计及 `daily, categories, campuses`，无成交的日期补零。每单均额 `average_order_amount` 在无成交时为空。`previous_period` 给出前一个等长区间的笔数、总额与均额，超出日期范围时为空 |
 
 ### 两个联调示例
 

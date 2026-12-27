@@ -36,6 +36,22 @@ export function searchFilters(state) {
   return Object.fromEntries(keys.filter((key) => state[key]).map((key) => [key, state[key]]));
 }
 
+// 分类切换和搜索都以表单当前值为准，避免还没点“应用筛选”的条件丢失。
+export function submittedState(state, fields, category = state.category_id) {
+  return {
+    ...state,
+    ...fields,
+    q: fields.q.trim(),
+    category_id: category,
+    sort: fields.sort === "latest" ? "" : fields.sort,
+    page: 1,
+  };
+}
+
+export function reversedPrices({ min_price, max_price }) {
+  return Boolean(min_price && max_price && Number(min_price) > Number(max_price));
+}
+
 function addFilters(query, state) {
   for (const [key, value] of Object.entries(searchFilters(state))) query.set(key, value);
   if (state.page > 1) query.set("page", state.page);
@@ -66,6 +82,11 @@ export function breadcrumb(id) {
 
 // 仅滚动到需要的位置，第一屏的商品不会把搜索栏顶出屏幕。
 export function restoreList(app) {
+  if (location.hash === "#results") {
+    const heading = app.querySelector("#results");
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView({ block: "start" });
+  }
   const match = /^#item-([1-9]\d*)$/.exec(location.hash);
   if (match) {
     const link = app.querySelector(`[data-item="${match[1]}"] > a`);

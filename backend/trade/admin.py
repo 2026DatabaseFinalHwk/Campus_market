@@ -85,34 +85,65 @@ STATISTICS_SQL = """
 """
 
 
+# 上期只查订单表，沿用 (status, completed_at) 范围条件。半开区间避免重复计入本期零点。
+STATISTICS_WITH_PREVIOUS_SQL = STATISTICS_SQL + """
+    UNION ALL
+    SELECT 'previous', '', COUNT(*), COALESCE(SUM(deal_price), 0), 0
+      FROM orders
+     WHERE status='completed' AND completed_at >= %s AND completed_at < %s
+"""
+
+
+def _totals(count, total):
+    # 分母为零时没有均价，须与免费赠送的零元订单区分。
+    average = (total / count).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if count else None
+    return {
+        "completed_orders": count, "turnover": money(total),
+        "average_order_amount": money(average) if average is not None else None,
+    }
+
+
 @trade_bp.get("/admin/statistics")
 def statistics():
     require_admin()
     start, end = _day("start_date"), _day("end_date")
     if start > end:
         raise ApiError(400, "INVALID_DATE_RANGE", "开始日期不能晚于结束日期")
-    if (end - start).days >= 366:
+    days = (end - start).days + 1
+    if days > 366:
         raise ApiError(400, "INVALID_DATE_RANGE", "每次最多查看 366 个自然日，请缩小日期区间")
     # 以 +08:00 下的完成时间统计，含结束日当天。充值和取消订单不计入成交额。
+    previous_start = start - timedelta(days=days)
+    bounds = (datetime.combine(start, time.min), datetime.combine(end, time.max))
     with get_db().cursor() as cursor:
-        cursor.execute(
-            STATISTICS_SQL,
-            (datetime.combine(start, time.min), datetime.combine(end, time.max)),
-        )
+        if previous_start.year >= 1000:
+            cursor.execute(STATISTICS_WITH_PREVIOUS_SQL, bounds + (
+                datetime.combine(previous_start, time.min), bounds[0],
+            ))
+        else:
+            cursor.execute(STATISTICS_SQL, bounds)
         rows = cursor.fetchall()
     daily = {
         (start + timedelta(days=offset)).isoformat(): {"completed_orders": 0, "turnover": Decimal("0")}
-        for offset in range((end - start).days + 1)
+        for offset in range(days)
     }
     categories, campuses = {}, {}
     dimensions = {"daily": daily, "categories": categories, "campuses": campuses}
     legacy_orders = 0
+    previous = None
     for row in rows:
+        if row["dimension"] == "previous":
+            previous = {
+                "start_date": previous_start.isoformat(),
+                "end_date": (start - timedelta(days=1)).isoformat(),
+                **_totals(int(row["completed_orders"]), Decimal(str(row["turnover"]))),
+            }
+            continue
         dimensions[row["dimension"]][row["label"]] = {
             "completed_orders": int(row["completed_orders"]), "turnover": Decimal(str(row["turnover"]))
         }
         legacy_orders += int(row["legacy_orders"])
-    total = sum(item["turnover"] for item in daily.values())
+    total = sum((item["turnover"] for item in daily.values()), Decimal("0"))
     completed_orders = sum(item["completed_orders"] for item in daily.values())
 
     def share(value, denominator):
@@ -130,7 +161,7 @@ def statistics():
 
     return {
         "start_date": start.isoformat(), "end_date": end.isoformat(),
-        "completed_orders": completed_orders, "turnover": money(total),
+        **_totals(completed_orders, total), "previous_period": previous,
         "daily": [{"date": day, "completed_orders": item["completed_orders"],
                    "turnover": money(item["turnover"])} for day, item in daily.items()],
         "categories": groups(categories, "category_name"), "campuses": groups(campuses, "campus"),

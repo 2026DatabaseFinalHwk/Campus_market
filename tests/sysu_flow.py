@@ -130,7 +130,8 @@ def _run(pending, app, profile, ids, passwords):
     redirected(send(denied, CALLBACK, query_string={"state": state, "code": token_urlsafe(24)}), "expired")
     api(denied, "/me", status=401)
     profile.assert_not_called()
-    for detail in ({}, dict(attrs, identity="教职工"), dict(attrs, umsStatus="已离校")):
+    authenticate(app.test_client(), {"id": netid, "attributes": {}}, "incomplete")
+    for detail in (dict(attrs, identity="教职工"), dict(attrs, umsStatus="已离校")):
         authenticate(app.test_client(), {"id": netid, "attributes": detail}, "ineligible")
     check(accounts() == before, "取消登录、缺少资料和身份不符均不建号")
 

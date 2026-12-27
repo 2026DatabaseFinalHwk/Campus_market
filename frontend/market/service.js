@@ -1,5 +1,5 @@
 import { request } from "../shared/api.js";
-import { accountStatus, canTrade } from "../shared/account.js";
+import { accountStatus, canTrade, managementOnly } from "../shared/account.js";
 
 export const params = new URLSearchParams(location.search);
 
@@ -122,7 +122,7 @@ export const statusLabel = {
 export function verification(user) {
   if (user.sysu_sso) return accountStatus(user);
   if (user.is_test_account) return "测试账号";
-  if (user.email_registration && user.role === "admin") return "管理员账号";
+  if (managementOnly(user)) return "管理员账号";
   if (!user.is_verified) return "待认证";
   if (user.demo_verification) return "已通过演示认证";
   return user.verification_method === "sso" ? "在读学生已核验" : "校园邮箱已验证";

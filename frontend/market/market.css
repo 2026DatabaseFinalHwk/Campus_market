@@ -72,6 +72,7 @@ h3 {
   flex: 1;
   padding: 6px 0;
   background: none;
+  text-overflow: ellipsis;
 }
 .search svg {
   color: var(--muted);
@@ -106,6 +107,19 @@ h3 {
 .heading {
   margin: 32px 0 18px;
 }
+.related-listings .heading a {
+  margin-left: auto;
+  padding: 8px 0;
+  color: var(--green);
+  font-size: 14px;
+  font-weight: 600;
+}
+.related-listings .heading a:hover {
+  text-decoration: underline;
+}
+#results {
+  scroll-margin-top: 18px;
+}
 .heading span,
 .sub,
 .seller,
@@ -133,6 +147,9 @@ aside {
 .filters [aria-current] {
   background: var(--green);
   color: #fff;
+}
+.filter-toggle {
+  display: none;
 }
 .catalog-tools {
   display: grid;
@@ -264,6 +281,13 @@ aside {
 }
 .card-title {
   justify-content: space-between;
+}
+.grid .card-title h3 {
+  display: -webkit-box;
+  min-width: 0;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .campus {
   white-space: nowrap;
@@ -408,6 +432,20 @@ aside {
   justify-content: center;
   margin-top: 28px;
   color: var(--green);
+  font-size: 14px;
+}
+.pager span {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.pager a {
+  background: #fff;
+  border: 1px solid var(--line);
+  padding: 10px 14px;
+  border-radius: 24px;
+}
+.pager a:hover {
+  background: #eaf2e9;
 }
 .crumb {
   display: inline-block;
@@ -652,8 +690,47 @@ output:empty {
   }
 }
 @media (max-width: 600px) {
+  .filter-toggle {
+    display: flex;
+    width: 100%;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    padding: 9px 13px;
+    margin-bottom: 14px;
+    border-radius: 14px;
+    background: #edf3eb;
+    color: var(--green);
+    font-size: 13px;
+    text-align: left;
+  }
+  .filter-toggle strong {
+    white-space: nowrap;
+  }
+  .filter-toggle strong::after {
+    content: "";
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin: 0 2px 3px 8px;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(45deg);
+  }
+  .filter-toggle[aria-expanded="true"] strong::after {
+    transform: translateY(3px) rotate(225deg);
+  }
+  .filter-toggle[aria-expanded="true"] {
+    border-radius: 14px 14px 0 0;
+    margin-bottom: 0;
+  }
+  .filter-toggle[aria-expanded="false"] + .catalog-tools {
+    display: none;
+  }
   .catalog-tools {
-    padding: 12px;
+    padding: 0 12px 12px;
+    border-radius: 0 0 14px 14px;
     gap: 8px;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     margin-bottom: 14px;
@@ -707,21 +784,40 @@ output:empty {
     font-size: 14px;
   }
   .search button {
-    padding: 7px 19px;
+    padding: 9px 17px;
+  }
+  .search input {
+    min-width: 0;
+    font-size: 16px;
+  }
+  .search input::placeholder {
+    font-size: 14px;
+  }
+  .pager {
+    gap: 8px;
+  }
+  .pager a {
+    padding-inline: 10px;
   }
   .heading {
     margin: 22px 0 14px;
     gap: 10px;
   }
   .filters {
+    gap: 3px;
     flex-wrap: nowrap;
     overflow: auto;
     scrollbar-width: none;
   }
   .filters a {
+    flex: 1 0 auto;
     white-space: nowrap;
-    padding: 6px 12px;
-    font-size: 13px;
+    text-align: center;
+    padding: 9px 3px;
+    font-size: clamp(12px, 3.5vw, 14px);
+  }
+  .filters a:focus-visible {
+    outline-offset: -3px;
   }
   .grid {
     gap: 12px;

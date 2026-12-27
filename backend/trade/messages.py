@@ -10,7 +10,7 @@ from ..inbox import mark_order_read
 
 
 def _participant(cur, order_id, user_id, *, lock=False):
-    sql = """SELECT o.buyer_id, p.seller_id, o.status
+    sql = """SELECT o.buyer_id, p.seller_id, o.status, o.delivered_at
              FROM orders o JOIN products p ON o.product_id=p.product_id
              WHERE o.order_id=%s"""
     cur.execute(sql + (" FOR UPDATE OF o" if lock else ""), (order_id,))
@@ -39,25 +39,30 @@ def messages(order_id):
     order_id = positive_id(order_id, "order_id")
     _, size = pagination()
     args = [order_id]
-    before = ""
-    if "before_id" in request.args:
-        value = request.args["before_id"]
+    boundary = ""
+    if "before_id" in request.args and "after_id" in request.args:
+        raise ApiError(400, "INVALID_ID", "不能同时查询更早和更新的留言")
+    older = "before_id" in request.args
+    if older or "after_id" in request.args:
+        value = request.args["before_id" if older else "after_id"]
         if not (1 <= len(value) <= 16 and value.isascii() and value.isdecimal()):
             raise ApiError(400, "INVALID_ID", "留言编号无效")
-        before = " AND message_id < %s"
-        args.append(positive_id(int(value), "before_id"))
+        # 轮询只查当前窗口之后的增量，离线期间超过一页时仍返回最新一页。
+        boundary = " AND message_id < %s" if older else " AND message_id > %s"
+        args.append(positive_id(int(value), "before_id" if older else "after_id"))
     with get_db().cursor() as cur:
         order = _participant(cur, order_id, user_id)
         cur.execute("""SELECT message_id, sender_id, content, created_at
-                       FROM order_messages WHERE order_id=%s""" + before +
+                       FROM order_messages WHERE order_id=%s""" + boundary +
                     " ORDER BY message_id DESC LIMIT %s", [*args, size + 1])
         rows = cur.fetchall()
-        if rows and not before:
+        if rows and not older:
             mark_order_read(cur, order_id, user_id, rows[0]["message_id"])
     return {
         "items": [_message(r, order, user_id) for r in reversed(rows[:size])],
         "has_more": len(rows) > size,
         "order_status": order["status"],
+        "delivered_at": timestamp(order["delivered_at"]),
     }
 
 

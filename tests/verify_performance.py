@@ -1,4 +1,4 @@
-"""独立运行 python tests/verify_performance.py。仅在本次新建的空库比较 013 与 014。
+"""独立运行 python tests/verify_performance.py。仅在本次新建的空库比较校区迁移与可选分页索引。
 
 生成 1 万条商品、2000 条统计用成交记录，比较迁移前后相同查询的结果和实际执行计划。
 该批量数据只模拟查询负载，未做资金划转，不可用作演示或钱包核账。
@@ -11,8 +11,10 @@ from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from backend.__main__ import settings
-from backend.db import connect
-from backend.demo import _migrate
+from backend.app import create_app
+from backend.db import connect, read_snapshot
+from backend.demo import LATEST, SCRIPTS, _migrate, _statements
+from backend.market import _page_keys
 from backend.trade.admin import STATISTICS_SQL
 
 
@@ -39,6 +41,8 @@ def load(cur, name):
         INSERT INTO users(username,password_hash,nickname)
         VALUES ('bench_seller','disabled','测试卖家'),('bench_buyer','disabled','测试买家')
     """)
+    cur.executemany("INSERT INTO users(username,password_hash,nickname) VALUES (%s,'disabled',%s)",
+                    [(f"bench_{i}", f"用户{i}") for i in range(250)])
     # 生成有序、可复现的时间和金额，覆盖 LF 与 CRLF、五个校区和不同分类。
     cur.execute("""
         INSERT INTO products (product_id,seller_id,category_id,title,description,price,status,created_at)
@@ -49,7 +53,7 @@ def load(cur, name):
             SELECT 1+a.n+10*b.n+100*c.n+1000*d.n AS i
             FROM digits a CROSS JOIN digits b CROSS JOIN digits c CROSS JOIN digits d
         )
-        SELECT i,1,MOD(i DIV 5,5)+1,CONCAT('样例 ',i),
+        SELECT i,IF(i<=2000,1,3+MOD(i,250)),MOD(i DIV 5,5)+1,CONCAT('样例 ',i),
                CONCAT('正文提及东校园不代表面交地点',IF(MOD(i,2),CHAR(10,10),CHAR(13,10,13,10)),
                       '交易校区：',ELT(MOD(i,5)+1,'南校园','北校园','东校园','珠海校区','深圳校区')),
                MOD(i,10001)/100,IF(i<=2000,'sold','on_sale'),
@@ -123,6 +127,56 @@ def benchmark(cur, name):
           "逐日、分类、校区的笔数及金额一致。耗时以本机本次执行为准。")
 
 
+def feed_indexes(cur, name):
+    for i in range(15, LATEST + 1):
+        _migrate(cur, name, i)
+    source = """FROM products p JOIN users u ON u.user_id=p.seller_id
+                WHERE p.status='on_sale' AND p.moderation_reason IS NULL AND u.is_suspended=0"""
+    latest = "p.created_at DESC, p.product_id DESC"
+    queries = [
+        ("最新发布", _page_keys("market", source, latest), (13, 0)),
+        ("高价优先", _page_keys("market", source, "p.price DESC, " + latest), (13, 0)),
+    ]
+
+    def measure(phase):
+        cur.execute("ANALYZE TABLE products,orders,users")
+        cur.fetchall()
+        results = []
+        for title, sql, args in queries:
+            results.append(query(cur, sql, args))
+            explain(cur, phase + " " + title, sql, args)
+        return results
+
+    before = measure("建索引前")
+    script = (SCRIPTS / "optional_feed_indexes.sql").read_text(encoding="utf-8-sig")
+    for _ in range(2):
+        for statement in _statements(script):
+            cur.execute(statement)
+            while cur.nextset():
+                pass
+    indexes = query(cur, """SELECT COUNT(DISTINCT index_name) AS n FROM information_schema.statistics
+                             WHERE table_schema=DATABASE() AND table_name='products'
+                               AND index_name IN ('idx_products_latest','idx_products_price')""")
+    check(indexes[0]["n"] == 2, "缺少商品分页索引")
+    check(before == measure("建索引后") and [len(r) for r in before] == [13, 13],
+          "建立分页索引改变了商品页")
+    print("PASS · 可选索引重复执行后，按时间及价格查询的首屏结果一致。")
+
+
+def verify_snapshot(config, cur, name):
+    # 模拟另一连接在两次读取之间下架商品，验证只读事务内外的可见性。
+    app = create_app(dict(config, DB_NAME=name, TESTING=True, ISOLATED_TEST_DB=True))
+    with app.app_context():
+        sql = "SELECT COUNT(*) AS n FROM products WHERE status='on_sale'"
+        with read_snapshot() as reader:
+            before = query(reader, sql)
+            cur.execute("UPDATE products SET status='offline' WHERE product_id=10000")
+            check(cur.rowcount == 1 and query(reader, sql) == before, "同一快照看到了中途提交的下架")
+        with read_snapshot() as reader:
+            check(query(reader, sql)[0]["n"] == before[0]["n"] - 1, "下一次读取看不到新提交")
+    print("PASS · 两条连接并发下架时同一个请求读取一致，新请求可见变动。")
+
+
 def run(config):
     name = "cm_api_test_" + uuid4().hex
     with connect(config, select_database=False) as db, db.cursor() as cur:
@@ -130,6 +184,8 @@ def run(config):
         try:
             cur.execute(f"USE {name}")
             benchmark(cur, name)
+            feed_indexes(cur, name)
+            verify_snapshot(config, cur, name)
         finally:
             cur.execute(f"DROP DATABASE {name}")
 

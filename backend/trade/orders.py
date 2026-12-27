@@ -5,7 +5,7 @@ from flask import request
 from .. import pilot
 from ..auth import require_new_trade, require_user
 from ..common import ApiError, body, money, page_result, pagination, positive_id, timestamp
-from ..db import get_db
+from ..db import get_db, read_snapshot
 from . import trade_bp
 from .procedures import amount, call, request_key
 from .protection import change_order
@@ -126,38 +126,43 @@ def orders():
     if status is not None and status not in ("pending", "completed", "cancelled"):
         raise ApiError(400, "INVALID_STATUS", "status 只能是 pending、completed 或 cancelled")
     page, size = pagination()
-    where = " WHERE o.buyer_id=%s" if side == "buyer" else " WHERE p.seller_id=%s"
+    # 买家筛选只读订单索引。卖家按商品归属筛选，保留没有付款记录的历史订单。
+    source = " FROM orders o WHERE o.buyer_id=%s" if side == "buyer" else (
+        " FROM orders o JOIN products p ON p.product_id=o.product_id WHERE p.seller_id=%s"
+    )
     params = [user_id]
     if status:
-        where += " AND o.status=%s"
+        source += " AND o.status=%s"
         params.append(status)
-    with get_db().cursor() as cursor:
-        cursor.execute(
-            "SELECT COUNT(*) AS total FROM orders o JOIN products p ON p.product_id=o.product_id" + where,
-            params,
-        )
+    offset = (page - 1) * size
+    with read_snapshot() as cursor:
+        cursor.execute("SELECT COUNT(*) AS total" + source, params)
         total = cursor.fetchone()["total"]
+        if offset >= total:
+            return page_result([], total, page, size)
+        # 先确定本页编号，仅为当前页关联支付、评价、争议及用户资料。
+        # 派生表内的顺序不保证传到外层，两个排序都以唯一编号打破同秒并列。
+        ordering = " ORDER BY o.created_at DESC, o.order_id DESC"
         cursor.execute(
-            _ORDERS + where + " ORDER BY o.created_at DESC, o.order_id DESC LIMIT %s OFFSET %s",
-            (*params, size, (page - 1) * size),
+            _ORDERS + " JOIN (SELECT o.order_id" + source + ordering +
+            " LIMIT %s OFFSET %s) AS page_ids ON page_ids.order_id=o.order_id" + ordering,
+            (*params, size, offset),
         )
-        items = [_format_order(row) for row in cursor.fetchall()]
-    return page_result(items, total, page, size)
+        rows = cursor.fetchall()
+    return page_result([_format_order(row) for row in rows], total, page, size)
 
 
 @trade_bp.get("/orders/<int:order_id>")
 def order_detail(order_id):
     user_id = require_user()["user_id"]
-    with get_db().cursor() as cursor:
+    # 订单、进度日志和两阶段争议信息取同一快照，仅公开操作角色。
+    with read_snapshot() as cursor:
         cursor.execute(_ORDERS + " WHERE o.order_id=%s", (positive_id(order_id, "order_id"),))
         row = cursor.fetchone()
-    if row is None:
-        raise ApiError(404, "ORDER_NOT_FOUND", "订单不存在")
-    if user_id not in (row["buyer_id"], row["seller_id"]):
-        raise ApiError(403, "FORBIDDEN", "只能查看本人参与的订单")
-    # 只公开操作角色。若对方恰好在两次查询之间完成或取消订单，
-    # 进度仍以刚才读到的订单状态为准，避免待交付订单出现终态日志。
-    with get_db().cursor() as cursor:
+        if row is None:
+            raise ApiError(404, "ORDER_NOT_FOUND", "订单不存在")
+        if user_id not in (row["buyer_id"], row["seller_id"]):
+            raise ApiError(403, "FORBIDDEN", "只能查看本人参与的订单")
         cursor.execute(
             """
             SELECT l.to_status AS status, l.changed_at,

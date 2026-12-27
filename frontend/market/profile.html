@@ -36,14 +36,35 @@
             </div>
             <p class="sub">选择后自动居中裁剪并保存。请使用不含个人信息的图片。</p>
             <output id="avatar-note" role="status"></output>
-            <nav class="shortcuts" aria-label="我的集市">
+            <nav class="shortcuts" id="my-shortcuts" aria-label="我的集市">
               <a href="/market/mine.html?api_mode=live">我的发布</a>
               <a href="/market/favorites.html?api_mode=live">我的收藏</a>
               <a href="/trade/orders.html?api_mode=live">我的订单</a>
               <a href="/trade/wallet.html?api_mode=live">我的钱包</a>
             </nav>
+            <nav class="shortcuts" id="admin-shortcuts" aria-label="管理工具" hidden>
+              <a href="/trade/admin.html?api_mode=live">管理后台</a>
+              <a href="/trade/admin-statistics.html?api_mode=live">交易统计</a>
+              <a href="/trade/admin.html?api_mode=live&amp;tab=reconciliation">资金核账</a>
+              <a href="/trade/admin-recharge.html?api_mode=live">钱包充值</a>
+            </nav>
           </section>
           <div class="settings">
+            <section class="panel worklist" aria-labelledby="worklist-title">
+              <div class="intro-heading">
+                <h2 id="worklist-title">交易待办</h2>
+                <button type="button" id="refresh-worklist" aria-controls="worklist">刷新待办</button>
+              </div>
+              <div id="worklist" aria-live="polite">
+                <p class="sub" id="worklist-note">正在读取待办…</p>
+                <nav id="worklist-links" aria-label="待办列表" hidden></nav>
+                <a id="worklist-order" hidden>
+                  <strong id="worklist-item"></strong>
+                  <span>查看订单 ›</span>
+                  <small class="sub" id="worklist-hint"></small>
+                </a>
+              </div>
+            </section>
             <section class="panel">
               <h2>个人资料</h2>
               <form id="details" class="fields" method="post">

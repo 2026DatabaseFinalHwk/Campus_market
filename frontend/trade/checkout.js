@@ -1,5 +1,6 @@
 import { canTrade, withoutTradeAccess } from "../shared/account.js";
 import {
+  ApiError,
   IS_MOCK,
   MOCK_SCENARIO,
   createOrder,
@@ -288,11 +289,26 @@ function showOrderSuccess(order) {
 
   dom.successOrderId.textContent = `#${order.order_id}`;
   dom.successDealPrice.textContent = formatAmount(state.product?.price);
-  dom.successPaymentStatus.textContent = `${paymentStatusLabel(
-    order.payment_status,
-  )} · 等待交付`;
+  dom.successPaymentStatus.textContent = paymentStatusLabel(order.payment_status);
+  // 请求丢失后重试，存储过程会返回原订单的最新支付状态，不一定仍在冻结。
+  const settled = order.payment_status === "settled";
+  const refunded = order.payment_status === "refunded";
+  if (settled || refunded) {
+    dom.successPanel.querySelector(".eyebrow").textContent = "已找到原订单";
+    dom.successPanel.querySelector("h2").textContent = settled ? "交易已完成" : "订单已取消";
+    dom.successPanel.querySelector(".success-lead").textContent = settled
+      ? "原订单已结算给卖家，本次没有重复下单。"
+      : "原订单已退款，本次没有再次冻结余额。如需重新购买，请先查看商品最新状态。";
+  }
+  // 退款后商品可能重新上架或已再次售出，不能根据旧订单推测当前状态。
+  dom.productStatusBadge.hidden = refunded;
+  if (!refunded) {
+    state.product = { ...state.product, status: settled ? "sold" : "reserved" };
+    renderProduct(state.product);
+  }
 
-  dom.successOrdersLink.href = tradeUrl("/trade/orders.html", {
+  dom.successOrdersLink.href = tradeUrl("/trade/order.html", {
+    order_id: order.order_id,
     side: "buyer",
   });
   dom.successWalletLink.href = tradeUrl("/trade/wallet.html");
@@ -303,7 +319,7 @@ function showOrderSuccess(order) {
 function renderSuccessWalletNote() {
   if (state.walletRefreshFailed) {
     dom.successWalletNote.textContent =
-      "订单已创建，但余额刷新失败。订单结果不受影响，请重新刷新余额核对。";
+      "已收到订单结果，但余额刷新失败。请重新刷新余额核对。";
   } else if (state.walletRefreshing || !state.wallet) {
     dom.successWalletNote.textContent = "正在刷新余额…";
   } else {
@@ -526,7 +542,8 @@ async function loadInitialData() {
   state.me = meResult.value;
   renderTradeNav({ me: state.me, activePage: "" });
 
-  if (!IS_MOCK && (state.me.demo_verification || state.me.email_registration || state.me.sysu_sso) && state.me.role === "admin") {
+  if (!IS_MOCK && state.me.role === "admin" &&
+      (state.me.demo_verification || state.me.email_registration || state.me.sysu_sso || state.me.is_test_account === false)) {
     showFatal({
       title: "请切换买家账号",
       message: "管理员负责处理交易争议。请切换为已认证的普通账号或测试买家后下单。",
@@ -588,16 +605,18 @@ async function handlePlaceOrder() {
       expected_price: state.product.price,
       request_key: state.requestKey,
     });
+    if (!Number.isSafeInteger(order?.order_id) || order.order_id < 1 ||
+        !["held", "settled", "refunded"].includes(order.payment_status)) {
+      // 不能将空响应当作成功，也不能更换请求键再次冻结余额。
+      throw new ApiError(502, "INVALID_RESPONSE", "未收到完整的订单结果");
+    }
 
     state.order = order;
     state.requestKey = null;
 
-    // 后端下单成功后商品会转为已预订，先同步当前页展示。
-    state.product = { ...state.product, status: "reserved" };
     state.wallet = null;
     state.walletRefreshing = true;
     state.walletRefreshFailed = false;
-    renderProduct(state.product);
     renderWallet();
     showOrderSuccess(order);
 

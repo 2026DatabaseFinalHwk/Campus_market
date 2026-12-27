@@ -1,3 +1,4 @@
+import { managementOnly } from "./account.js";
 import { watchUnread } from "./unread.js";
 
 // 所有动态文本均通过 textContent 或转义写入页面。
@@ -28,6 +29,7 @@ export function icon(name) {
 
 export function renderNav(container, { user, login, orders, mock = false }) {
   const active = location.pathname;
+  const manage = !mock && managementOnly(user);
   const link = (name, text, symbol) =>
     '<a href="/market/' +
     name +
@@ -50,7 +52,7 @@ export function renderNav(container, { user, login, orders, mock = false }) {
     icon("bag") +
     "订单</a>" +
     (user && !mock ? link("inbox", "消息", "chat") : "") +
-    (user?.role === "admin" && !mock ? '<a href="/trade/admin.html">管理后台</a>' : "") +
+    (manage ? '<a href="/trade/admin-statistics.html">交易统计</a>' : user?.role === "admin" && !mock ? '<a href="/trade/admin.html">管理后台</a>' : "") +
     "</nav>" +
     '<div class="cm-user">' +
     (mock ? "<small>模拟预览</small>" : user?.is_test_account ? "<small>测试账号</small>" : "") +
@@ -63,8 +65,8 @@ export function renderNav(container, { user, login, orders, mock = false }) {
     "<span>" +
     esc(user?.nickname || "登录") +
     "</span></a>" +
-    '<a class="cm-publish" href="/market/edit.html">' +
-    icon("plus") +
-    "发布闲置</a></div></div>";
+    (manage ? '<a class="cm-publish" href="/trade/admin.html">管理后台</a>'
+      : '<a class="cm-publish" href="/market/edit.html">' + icon("plus") + "发布闲置</a>") +
+    "</div></div>";
   watchUnread(container.querySelector('a[href="/market/inbox.html"]'));
 }

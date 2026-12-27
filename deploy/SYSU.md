@@ -9,6 +9,10 @@
 3. 先问清托管和域名。学校原则上要求校属域名。现有 DuckDNS 域名和阿里云中国香港部署尚未确认可用于校方身份数据。测试服务仅限校内访问，浏览器和负责换取令牌的后端都要能访问校方对应接口。请询问能否安排校内测试站、校属域名与校方认可的部署环境。测试地址和生产地址按实际审批分别登记。
 4. 需核实可办理范围时，可咨询学校网络与信息中心，帮助台 `helpdesk@mail.sysu.edu.cn`，电话 020-84036866、0755-23262600。以[学校统一认证服务页和该页《接入指引》](https://inc.sysu.edu.cn/service/SSO)为准。
 
+如果无法在 USC 找到对应服务，打开[校方在线帮助台二维码](https://inc.sysu.edu.cn/sites/default/files/inline-images/onlinehelpdeskcode.jpg)或通过中山大学企业微信工作台进入「统一门户 → 在线帮助台」。[服务时间和联系方式](https://inc.sysu.edu.cn/cat/164)以学校公布为准。
+
+> 您好！我们是中山大学本科生，数据库课程小组正在做校园二手集市，使用虚拟余额演示交易。我们想申请统一认证 OAuth 2.0 测试接入，但学生账号在 USC 搜不到公共服务平台接入流程。请问能提供办理链接吗？需要由任课老师或学院管理员发起吗？现有站点使用 DuckDNS 域名和阿里云中国香港服务器，尚未接入真实学生数据。测试是否需安排校属域名和校内测试机？谢谢！
+
 ### 发给老师的参考文字
 
 > 老师您好！我们小组的数据库课程项目是校园二手集市，希望在学校统一认证页面登录后回到集市，验证在读学生身份并演示发布、下单与模拟余额结算。目前使用第三方域名和校外云服务器，尚未接入真实身份数据。请问这类教学项目能否由学院支持申请统一认证测试环境？如果需要校属域名或校内服务器，能否请您指导申请途径？我们可以按学校要求调整部署和数据保存方案。
@@ -40,12 +44,12 @@
 
 ## 三、部署前检查
 
-在包含部署模块的本地 Git 工作区根目录执行 `python deploy/pack_course.py --sysu ../output/CampusMarketSSO.zip`。安装器核对的是服务器原站基线，使用此升级包时请保留原站的 `975b58c` 版本。
+在包含部署模块的本地 Git 工作区根目录执行 `python deploy/pack_course.py --sysu ../output/CampusMarketSSO-Check.zip`。安装器核对的是服务器原站基线，使用此升级包时请保留原站的 `975b58c` 版本。
 
-适用于原 Ubuntu 部署、Git 基线 `975b58c`、现有 HTTPS/systemd 配置、内测站或普通站。仅上传本 ZIP 到服务器 `/root/CampusMarketSSO.zip`，保留原数据库、上传目录和原版本。先备份原配置和业务数据。以下命令在云服务器的 root 终端逐条执行。
+适用于原 Ubuntu 部署、Git 基线 `975b58c`、现有 HTTPS/systemd 配置、内测站或普通站。仅上传本 ZIP 到服务器 `/root/CampusMarketSSO-Check.zip`，保留原数据库、上传目录和原版本。先备份原配置和业务数据。以下命令在云服务器的 root 终端逐条执行。
 
 ```bash
-/opt/Campus_market/.venv/bin/python /root/CampusMarketSSO.zip check
+/opt/Campus_market/.venv/bin/python /root/CampusMarketSSO-Check.zip check
 ```
 
 出现 `CHECK OK` 表示本机服务及原版本检查通过，未向学校发请求。若已装邮箱升级包，请先核对用户和订单，按该版本说明回退，禁止覆盖运行中配置。
@@ -53,12 +57,27 @@
 **可选**。若想在获批前展示待开通提示，执行下列命令并输入 `PENDING`。若要保持线上原样，直接跳过。
 
 ```bash
-/opt/Campus_market/.venv/bin/python /root/CampusMarketSSO.zip install-pending
+/opt/Campus_market/.venv/bin/python /root/CampusMarketSSO-Check.zip install-pending
 ```
 
 ### 获准后先用独立环境联调
 
-让负责校内测试环境的老师或运维以独立测试数据库、单独会话密钥、独立域名配置 Flask 应用。校内测试使用 `Provider(environment="test", ...)` 和 `create_app` 配置 `ISOLATED_TEST_DB=True`，不连接生产库，不要在公网 ECS 上伪造该标志。安装器的 `enable` 只接受正式生产接入。核实授权码、学工号格式和两个精确属性值。学校文档未明确 S256 PKCE 的兼容性，本版额外发送该参数，须在测试接入时实测。只支持一个经学校确认的身份值和一个在校状态值。若返回多种合资格类型，需核对并修改允许范围后重新测试。
+在校内获批的独立测试机上使用本包。测试机与浏览器都应能访问学校测试站，回调域名须与学校登记一致。不要在公网生产机部署测试入口，也不要把正式用户、生产数据库或密钥复制到测试机。
+
+1. 准备独立的 HTTPS 测试域名，使用 `https://获批测试域名/api/auth/sysu/callback` 登记回调。在这台测试机的独立 Nginx HTTPS 站点里，将 `location /` 代理到 `http://127.0.0.1:5011`，设置 `proxy_set_header Host $host;` 和 `access_log off;`。不要把测试代理加到生产站。检查日志和监控不会保留查询参数。
+2. 在有项目依赖的 Python 3.10 及以上环境中运行以下命令。若使用 Git 工作区，从项目根目录直接运行最后一行即可。若使用压缩包，请在新目录解压，并在已有虚拟环境中运行，无须 root 或 MySQL。
+
+```bash
+python -m zipfile -e CampusMarketSSO-Check.zip sysu-test
+cd sysu-test
+python -m pip install -r requirements.txt
+cd release
+python -m backend.sysu_check
+```
+
+3. 只在测试机终端输入本项目获批的测试回调地址、测试 client_id、校方确认的学生类型和在校状态精确值、测试 client_secret。最后一项隐藏输入。使用浏览器访问已登记测试域名的首页，点击「前往学校测试站」。校方登录仅在其测试域名 `iamssso.sysu.edu.cn` 完成。不要提交个人密码到集市。
+4. 联调服务只报告属性完整性和是否符合配置。不会保存学号或令牌、创建集市账户、连接业务数据库或生成可用于生产的会话。报告只展示一次。若报告缺字段，先核对申请中是否获批学工号、用户类型、在校状态及字段格式。若完整但不匹配，向学校核对允许值，不要直接放行。校方文档未明确说明 S256 PKCE 兼容性，须用已获批参数实测。
+5. 检查后按 Ctrl+C 关闭程序并撤下测试代理。获批的测试参数不能用于生产。生产环境的部署命令仅适用于原有云端项目，使用时须先按实际上传的 ZIP 文件名调整命令。
 
 ### 保护回调请求
 
@@ -86,7 +105,7 @@ nginx -t && systemctl reload nginx
 仅使用本集市获批的生产参数。不要把密钥、票据、学校密码、登录后完整网址或含这些信息的截图发给他人。若域名有改动，要先按获批域名配置 DNS、TLS、Nginx，将完整回调地址改为获批值。
 
 ```bash
-/opt/Campus_market/.venv/bin/python /root/CampusMarketSSO.zip enable
+/opt/Campus_market/.venv/bin/python /root/CampusMarketSSO-Check.zip enable
 ```
 
 输入 `ENABLE` 后依次提供生产回调地址、学生用户类型精确值、在校状态精确值、应用 client_id、应用 client_secret。最后一项隐藏输入。安装器将本机凭据文件保存在 `/etc/campus-market/campus-sysu.json`，权限 0600，通过 systemd LoadCredential 加载，独立应用目录为 `/opt/campus-market-sysu-v1`。原三账号名单继续沿用。用同一包重复 enable 可以更新配置。切换服务会短暂重启，首次切换后须重新登录。
@@ -103,5 +122,5 @@ nginx -t && systemctl reload nginx
 先核对已开通用户的未结订单，回退后统一认证用户可能无法继续登录。输入 `ROLLBACK` 恢复本包安装前的应用和登录策略，保留数据库内容、上传目录及停用的代码副本，移除本包的生产凭据文件。需重新启用时，向学校保管渠道取得参数。Nginx 如有调整请用之前的备份单独恢复并测试。
 
 ```bash
-/opt/Campus_market/.venv/bin/python /root/CampusMarketSSO.zip rollback
+/opt/Campus_market/.venv/bin/python /root/CampusMarketSSO-Check.zip rollback
 ```

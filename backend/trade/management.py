@@ -1,10 +1,12 @@
 """管理员检索、账号停用、商品下架及操作记录，不提供私信读取权限。"""
+from pathlib import Path
+
 from flask import current_app, request
 
 from .. import email_verification, pilot
 from ..auth import require_admin
 from ..common import ApiError, body, money, page_result, pagination, positive_id, timestamp
-from ..db import get_db
+from ..db import get_db, read_snapshot
 from . import trade_bp
 
 
@@ -147,7 +149,7 @@ def _listing(fields, source, key, search, statuses, id_columns):
         conditions.append("(" + " OR ".join(f"{column}=%s" for column in columns) + ")")
         args.extend([positive_id(int(raw))] * len(columns))
     where = " WHERE " + " AND ".join(conditions) if conditions else ""
-    with get_db().cursor() as cur:
+    with read_snapshot() as cur:
         cur.execute("SELECT COUNT(*) AS total FROM " + source + where, args)
         total = cur.fetchone()["total"]
         cur.execute(f"SELECT {fields} FROM {source}{where} ORDER BY {key} DESC LIMIT %s OFFSET %s",
@@ -225,3 +227,20 @@ def list_actions():
         {name: f"a.action='{name}'" for name in ("suspend", "resume", "takedown", "release", "cancel_order")},
         {"user_id": ("a.target_user_id",), "product_id": ("a.product_id",), "order_id": ("a.order_id",)},
     )
+
+
+@trade_bp.get("/admin/reconciliation")
+def reconcile():
+    """管理员按需核对模拟资金。只返回汇总和首个异常编号，不返回个人流水。"""
+    require_admin()
+    query = Path(__file__).resolve().parents[2] / "database" / "reconcile_wallets.sql"
+    with get_db().cursor() as cur:
+        cur.execute(query.read_text(encoding="utf-8-sig"))
+        result = cur.fetchone()
+    result["checked_at"] = timestamp(result["checked_at"])
+    for name in ("entries_checked", "wallet_errors", "payment_errors"):
+        result[name] = int(result[name])
+    result["balanced"] = not (result["difference"] or result["wallet_errors"] or result["payment_errors"])
+    for name in ("issued", "available", "frozen", "held", "difference"):
+        result[name] = money(result[name])
+    return result

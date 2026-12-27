@@ -43,15 +43,6 @@
   padding: 0 0 18px;
   margin-top: 14px;
 }
-.pilot .school-entry {
-  display: flex;
-  justify-content: center;
-  padding: 12px;
-  border-radius: 10px;
-  color: #fff;
-  background: var(--green);
-  font-size: 15px;
-}
 .pilot p { margin: 10px 0; }
 .pilot-title { font-size: 18px; margin: 18px 0 0; }
 .school-access p, .role-hint {

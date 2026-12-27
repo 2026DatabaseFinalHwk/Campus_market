@@ -74,16 +74,16 @@ function setView(view) {
 }
 
 function showGate() {
+  if (state.me?.role === "admin" && (state.me.sysu_sso || state.me.is_test_account === false)) {
+    showFatal({
+      title: "请切换普通账号",
+      message: "管理员账号不参与交易。请使用普通账号查看个人钱包。",
+      primaryHref: "/market/profile.html",
+      primaryLabel: "前往个人中心",
+    });
+    return;
+  }
   if (state.me?.sysu_sso) {
-    if (state.me.role === "admin") {
-      showFatal({
-        title: "请切换普通账号",
-        message: "管理员账号不参与交易。请使用普通账号查看个人钱包。",
-        primaryHref: "/market/profile.html",
-        primaryLabel: "前往个人中心",
-      });
-      return;
-    }
     dom.gate.querySelector("h2").textContent = "完成在读学生认证后查看钱包";
   }
   dom.verifyLink.href = verifyUrl();
@@ -412,6 +412,9 @@ function bindEvents() {
   });
   dom.fatalRetry.addEventListener("click", () => {
     globalThis.location.reload();
+  });
+  globalThis.addEventListener("pageshow", (event) => {
+    if (event.persisted) loadPage();
   });
 }
 

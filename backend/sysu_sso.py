@@ -109,20 +109,31 @@ class Provider:
             raise SSOError("failed")
         return self._fetch("profile", bearer=token)
 
+    @staticmethod
+    def missing_fields(data):
+        """只返回不可用的字段名。空值、多值及未知格式均不能作为单一身份凭据。"""
+        obj = data if isinstance(data, dict) else {}
+        attrs = obj.get("attributes")
+        if not isinstance(attrs, dict):
+            attrs = {}
+        absent = [] if _required_string(obj.get("id")) else ["NetID"]
+        for key in ("campusId", "identity", "umsStatus"):
+            value = _single(attrs.get(key))
+            if not _required_string(value, 1024) or (key == "campusId" and not re.fullmatch(r"[A-Za-z0-9_-]{1,30}", value)):
+                absent.append(key)
+        return absent
+
     def student_id(self, data):
-        attrs = data.get("attributes") if isinstance(data, dict) else None
-        if not isinstance(attrs, dict) or not _required_string(data.get("id")):
+        if self.missing_fields(data):
+            raise SSOError("incomplete")
+        attrs = data["attributes"]
+        if _single(attrs["identity"]) != self.identity or _single(attrs["umsStatus"]) != self.status:
             raise SSOError("ineligible")
+        return _single(attrs["campusId"])
 
-        def single(key):
-            value = attrs.get(key)
-            return value[0] if isinstance(value, list) and len(value) == 1 else value
 
-        number = single("campusId")
-        if (single("identity") != self.identity or single("umsStatus") != self.status
-                or not isinstance(number, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,30}", number)):
-            raise SSOError("ineligible")
-        return number
+def _single(value):
+    return value[0] if isinstance(value, list) and len(value) == 1 else value
 
 
 def settings():
@@ -270,6 +281,22 @@ def start():
     return redirect(provider.authorize(state, challenge), code=302)
 
 
+def consume_callback(provider, flows):
+    if (request.method != "GET" or request.base_url != provider.callback_url
+            or len(request.args.getlist("state")) != 1):
+        raise SSOError("expired")
+    return flows.consume(request.args["state"])
+
+
+def exchange_profile(provider, flow):
+    if "error" in request.args:
+        raise SSOError("denied")
+    codes = request.args.getlist("code")
+    if len(codes) != 1 or not _required_string(codes[0], 4096):
+        raise SSOError("failed")
+    return provider.profile(codes[0], flow.verifier)
+
+
 @sysu_bp.get(CALLBACK)
 def callback():
     from .auth import _open_session
@@ -277,19 +304,11 @@ def callback():
     if current_app.config["SYSU_SSO"] != "enabled":
         return _error("unavailable")
     provider = current_app.config["SYSU_PROVIDER"]
-    if (request.method != "GET" or request.base_url != provider.callback_url
-            or len(request.args.getlist("state")) != 1):
-        return _error("expired")
     target = "/"
     try:
-        flow = current_app.extensions["sysu_flows"].consume(request.args["state"])
+        flow = consume_callback(provider, current_app.extensions["sysu_flows"])
         target = flow.destination
-        if "error" in request.args:
-            return _error("denied", target)
-        codes = request.args.getlist("code")
-        if len(codes) != 1 or not _required_string(codes[0], 4096):
-            return _error("failed", target)
-        data = provider.profile(codes[0], flow.verifier)
+        data = exchange_profile(provider, flow)
         account = _student_account(provider.student_id(data))
         _open_session(account, sysu_login=True)
     except SSOError as exc:
