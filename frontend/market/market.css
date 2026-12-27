@@ -55,6 +55,22 @@ h3 {
   font-size: 16px;
   margin: 6px 0 25px;
 }
+.hero.compact {
+  padding: 16px 24px;
+  background-position: right bottom;
+  background-size: auto 100%;
+  border-radius: 18px;
+}
+.hero.compact h1 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+.hero.compact p { display: none; }
+.hero.compact .search { width: 65%; max-width: 650px; }
+.hero.compact + .heading { margin-top: 18px; }
 .search {
   display: flex;
   align-items: center;
@@ -236,6 +252,17 @@ aside {
 }
 .card > a {
   display: block;
+}
+.sample-label {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 3px 9px;
+  border-radius: 7px;
+  background: #123e34eb;
+  color: white;
+  font-size: 12px;
+  font-weight: 600;
 }
 .cover {
   aspect-ratio: 1.42;
@@ -690,6 +717,14 @@ output:empty {
   }
 }
 @media (max-width: 600px) {
+  .hero.compact {
+    background: none;
+    padding: 0;
+  }
+  .hero.compact .search {
+    width: 100%;
+    border: 1px solid #cddbd2;
+  }
   .filter-toggle {
     display: flex;
     width: 100%;
@@ -869,10 +904,20 @@ output:empty {
     border-radius: 13px;
   }
   .card .fav {
-    height: 29px;
-    width: 29px;
+    height: 34px;
+    width: 34px;
     right: 6px;
     top: 6px;
+  }
+  .card .fav::after {
+    content: "";
+    position: absolute;
+    inset: -5px;
+  }
+  .sample-label {
+    top: 8px;
+    left: 8px;
+    padding: 2px 7px;
   }
   .card .fav svg {
     width: 16px;

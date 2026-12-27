@@ -1,4 +1,4 @@
-import { esc } from "../shared/nav.js";
+import { esc, icon } from "../shared/nav.js";
 import { canTrade, managementOnly } from "../shared/account.js";
 import {
   api,
@@ -73,8 +73,12 @@ async function confirmSession(form, requireVerified, onExpired) {
   returnAfterAuth(profile);
 }
 
-function addDemoPicker(form) {
-  form.insertAdjacentHTML("beforebegin", `<div class="role-picker" role="group" aria-label="填入演示用户名">
+function addDemoPicker(form, pilot = false) {
+  form.insertAdjacentHTML("beforebegin", pilot ? `
+    <div class="role-picker pilot-picker" role="group" aria-label="填入内测账号">
+      <button type="button" data-role="buyer">${icon("bag")}测试买家<small>demo_buyer</small></button>
+      <button type="button" data-role="seller">${icon("plus")}测试卖家<small>demo_seller</small></button>
+    </div>` : `<div class="role-picker" role="group" aria-label="填入演示用户名">
       <span>演示账号</span>
       <button type="button" data-role="buyer">买家</button>
       <button type="button" data-role="seller">卖家</button>
@@ -82,6 +86,8 @@ function addDemoPicker(form) {
     </div><p class="role-hint">选角色填入用户名，再输入首次启动时设置的演示密码。</p>`);
   const buttons = form.parentElement.querySelectorAll(".role-picker button");
   const name = form.elements.username;
+  name.autocapitalize = "none";
+  name.spellcheck = false;
   const sync = () => buttons.forEach(b => b.setAttribute("aria-pressed", name.value === "demo_" + b.dataset.role));
   buttons.forEach(b => {
     b.onclick = () => {
@@ -286,11 +292,14 @@ function renderAuth(context, options, register = false, username = "") {
   );
   if (pilot) {
     document.title = "试用登录 · 中山大学校园二手集市";
+    form.parentElement.classList.add("pilot-access");
     form.insertAdjacentHTML("beforebegin", `<div class="school-access pilot">
-      <p>中大统一认证尚未开通。你可以先浏览商品，内测期间仅限测试账号登录。</p>
+      <p>中大统一认证尚未开通，内测期间仅限已分配的账号登录。</p>
       <a href="/">以访客身份浏览商品 →</a>
-    </div><h2 class="pilot-title">管理员与测试账号登录</h2>
-    <p class="role-hint">仅限已分配的集市账号。请勿输入学校 NetID 密码。</p>`);
+    </div><h2 class="pilot-title">内测账号</h2>
+    <p class="role-hint">点击填入用户名，管理员可直接输入账号。</p>`);
+    addDemoPicker(form, true);
+    form.elements.password.placeholder = "输入集市密码，请勿使用学校密码";
     return;
   }
   form.insertAdjacentHTML(
