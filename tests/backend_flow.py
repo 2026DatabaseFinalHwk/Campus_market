@@ -277,6 +277,30 @@ def verify(app):
     expect([p["product_id"] for p in related], [local, *newest[:3]], "同类同校区优先，按最新补满四件")
     unlocated = api(visitor, related_url)["related"]
     expect([p["product_id"] for p in unlocated], newest, "无校区时按同类最新推荐")
+
+    # 混合可议价、赠送、定价与其他成色。筛选应在翻页前执行，卡片数量和总数须一致。
+    test_book = {**item, "title": "线性代数", "item_condition": "全新", "negotiable": True}
+    expensive, gift, cheaper, fixed, used = [
+        api(seller, "/products", {**test_book, **changes}, 201)["product_id"] for changes in (
+            {}, {"price": "0.00"}, {"price": "12.00"}, {"negotiable": False}, {"item_condition": "几乎全新"},
+        )
+    ]
+    filters = "/products?q=线性代数&campus=东校园&item_condition=全新"
+    for query, expected in (
+        ("&free=1", [gift]), ("&free=1&negotiable=1", []), ("&free=1&min_price=1", []),
+        ("&negotiable=1&max_price=12", [cheaper]), ("&negotiable=1&sort=price_desc", [expensive, cheaper]),
+        ("&free=0&negotiable=0&sort=price_asc", [gift, cheaper, fixed, expensive]),
+    ):
+        result = api(visitor, filters + query)
+        expect(result["total"], len(expected), f"组合筛选总数 {query}")
+        expect([p["product_id"] for p in result["items"]], expected, f"组合筛选结果 {query}")
+    for page, expected in enumerate(([cheaper], [expensive], []), start=1):
+        result = api(buyer, filters + f"&negotiable=1&sort=price_asc&view=card&page_size=1&page={page}")
+        expect((result["total"], [p["product_id"] for p in result["items"]]), (2, expected), "组合筛选分页")
+    result = api(visitor, "/products?item_condition=几乎全新&negotiable=1")
+    expect([p["product_id"] for p in result["items"]], [used], "成色精确匹配，不包含未标注的旧商品")
+    for query in ("free=-1", "negotiable=true", "item_condition=九成新"):
+        api(visitor, "/products?" + query, status=400)
     api(buyer, "/logout", method="POST")
     api(buyer, "/me", status=401)
     return count

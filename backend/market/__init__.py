@@ -7,7 +7,7 @@ from .. import pilot
 from ..auth import current_user, require_new_trade, require_user
 from ..common import ApiError, body, money, page_result, pagination, positive_id, timestamp
 from ..db import get_db, read_snapshot
-from .validation import CAMPUSES, price_bound, product_fields
+from .validation import CAMPUSES, ITEM_CONDITIONS, price_bound, product_fields
 
 market_bp = Blueprint("market", __name__)
 
@@ -66,6 +66,13 @@ def _public_listings():
     return clause
 
 
+def _filter_enabled(name):
+    value = request.args.get(name, "")
+    if value not in ("", "0", "1"):
+        raise ApiError(400, "INVALID_FILTER", f"{name} 筛选参数只能是 0 或 1")
+    return value == "1"
+
+
 def _market_query():
     order = {
         "latest": "p.created_at DESC, p.product_id DESC",
@@ -95,6 +102,17 @@ def _market_query():
             raise ApiError(400, "INVALID_CAMPUS", "请选择有效的交易校区")
         clause += " AND p.campus=%s"
         args.append(campus)
+    condition = request.args.get("item_condition")
+    if condition:
+        if condition not in ITEM_CONDITIONS:
+            raise ApiError(400, "INVALID_CONDITION", "请选择有效的商品成色")
+        clause += " AND p.item_condition=%s"
+        args.append(condition)
+    if _filter_enabled("negotiable"):
+        # 与卡片上的可议价标记一致，零元赠送商品不接受报价。
+        clause += " AND p.negotiable=1 AND p.price>0"
+    if _filter_enabled("free"):
+        clause += " AND p.price=0"
     low = price_bound(request.args.get("min_price"))
     high = price_bound(request.args.get("max_price"))
     if low is not None and high is not None and low > high:
